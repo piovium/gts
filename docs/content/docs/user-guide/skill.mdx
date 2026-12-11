@@ -1,9 +1,9 @@
 ---
 title: 技能定义
-description: 使用 define skill 编写普通攻击、元素战技、元素爆发与被动技能
+description: 使用 define skill 编写普通攻击、元素战技、元素爆发、被动技能与准备技能
 ---
 
-技能（`skill`）是角色在战斗中触发的主动或被动效果载体。GTS 支持四种标准技能类型：普通攻击（`normal`）、元素战技（`elemental`）、元素爆发（`burst`）与被动技能（`passive`）。
+技能（`skill`）是角色在战斗中触发的主动或被动效果载体。GTS 支持四种核心技能类型：`normal`、`elemental`、`burst` 与 `passive`。
 
 ## 基本结构
 
@@ -12,7 +12,7 @@ define skill {
   id <数字ID> as <导出名>;
   skillType <类型>;
   cost <骰子类型>, <数量>;
-  // 直接快捷函数体，或 on <事件> 块
+  // 主动技能直接写快捷函数体；被动技能在 skillType passive { ... } 中写事件监听
 }
 ```
 
@@ -21,30 +21,23 @@ define skill {
 ### `id` — 技能 ID
 
 ```gts
-id 12011 as WhisperOfWater;
+id 12011 as WaterBolt;
 ```
 
-通常使用 5 位数字（4 位角色 ID + 1 位技能序号），`as` 导出类型为 `CharacterSkillHandle`。若技能仅在当前文件被角色引用，可使用 `as private <Name>` 避免对外暴露：
-
-```gts
-define skill {
-  id 12011 as private WhisperOfWater;
-  // ...
-}
-```
+通常使用 5 位数字（4 位角色 ID + 1 位技能序号）。`CharacterSkillViewModel` 会根据 `skillType` 自动推导 `as` 的返回类型：主动技能导出 `SkillHandle<Meta>`，被动技能导出 `PassiveSkillHandle<Meta>`。
 
 ### `skillType` — 技能类型
 
-| 值 | 含义 | 典型用途 |
+| 值 | 含义 | 说明 |
 |---|---|---|
 | `normal` | 普通攻击 | 基础物理或附魔攻击 |
 | `elemental` | 元素战技 | 造成元素伤害、生成召唤物或状态 |
 | `burst` | 元素爆发 | 消耗充能的高倍率技能 |
-| `passive` | 被动技能 | 战斗开始或特定时机触发，无主动费用 |
+| `passive { ... }` | 被动技能 | 接收嵌套块，在内部通过 `on` 注册被动事件 |
 
 ### `cost` — 技能费用
 
-使用 `cost` 声明技能消耗，可重复书写多行以表示多种骰子或充能组合：
+使用 `cost` 声明技能消耗，可重复书写多行表示多种骰子或充能组合：
 
 ```gts
 cost DiceType.Hydro, 1;
@@ -60,48 +53,66 @@ cost DiceType.Energy, 2;
 
 ## 主动技能与直接快捷函数体
 
-在 `define skill { ... }` 中，属性定义结束后只要直接写出以 `:` 开头的快捷调用（或任意 JS/TS 语句关键字如 `const`、`if`），解析器就会自动进入**直接函数模式（Direct Shortcut Function）**，将块内剩余语句编译为技能的 `~action` 执行体：
+在 `define skill { ... }` 中，属性定义结束后只要直接写出以 `:` 开头的快捷调用（或任意 JS/TS 语句关键字如 `const`、`if`），解析器就会自动进入**直接函数模式**，将块内剩余语句编译为技能的 `"~action"` 执行体：
 
 ```gts
 define skill {
-  id 12012 as ShiningMiracle;
+  id 12012 as RingCast;
   skillType elemental;
   cost DiceType.Hydro, 3;
-  :damage(DamageType.Hydro, 3);
-  :heal(1, $.my.character);
-}
+  :damage(DamageType.Hydro, 1);
+  :summon(WaterRing);
+};
 ```
 
-你也可以在其中穿插局部变量、条件分支或函数调用：
+你也可以结合 `$` 查询表达式和 TypeScript 控制流：
 
 ```gts
 define skill {
-  id 14073 as SecretArtMusouShinsetsu;
+  id 14013 as ThunderBurst;
   skillType burst;
   cost DiceType.Electro, 3;
   cost DiceType.Energy, 2;
-  const target = $.opp.active;
-  :damage(DamageType.Electro, 3, target);
-  :gainEnergy(2, "all my characters and not @self");
-}
+  :damage(DamageType.Electro, 3);
+  :gainEnergy(2, $.my.character.exclude(:self));
+};
 ```
 
 更多快捷方法请查看 [快捷函数参考](/docs/user-guide/shortcut-functions)。
 
-## 被动技能（`passive`）
+## 被动技能（`skillType passive { ... }`）
 
-被动技能没有主动释放入口，而是通过 `on <事件>` 注册被动监听（例如 `battleBegin`、`revive`）：
+被动技能没有主动费用，而是在 `skillType passive { ... };` 的嵌套块内部通过 `on <事件>` 注册被动监听（如 `battleBegin`、`revive`）：
 
 ```gts
 define skill {
-  id 14074 as ChakraDesiderata;
-  skillType passive;
-  on battleBegin {
-    :characterStatus(ChakraDesiderataStatus);
-  }
-}
+  id 14014 as ThunderPassive;
+  skillType passive {
+    on battleBegin {
+      :characterStatus(ResolveMark);
+    };
+    on revive {
+      :characterStatus(ResolveMark);
+    };
+  };
+};
 ```
 
-## 准备技能与特技关联
+## 准备技能（`prepared`）
 
-某些技能需要跨回合「准备技能（prepareSkill）」或挂载特技，通常可在技能体内调用 `:prepareSkill(...)` 传入内联或预定义实体来完成；多回合蓄力模式详见 [高级模式](/docs/user-guide/advanced)。
+跨回合「准备技能」需要在技能中标记 `prepared;`，再通过状态块的 `prepare <SkillHandle>;` 挂载：
+
+```gts
+define skill {
+  id 13155 as ChargeBurstSkill;
+  skillType elemental;
+  prepared;
+  :combatStatus(ChargeReadyStatus);
+};
+
+define status {
+  id 113157 as ChargePrepareStatus;
+  since "v2.0.0";
+  prepare ChargeBurstSkill;
+};
+```

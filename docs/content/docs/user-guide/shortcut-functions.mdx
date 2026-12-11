@@ -1,78 +1,58 @@
 ---
 title: 快捷函数参考
-description: 掌握 :method() 快捷调用、上下文属性 :e / :self / :player 与常用战斗操作方法
+description: 掌握 :method() 快捷调用、:variables 代理、:e / :self / :player 上下文与常用核心动作
 ---
 
-在 GTS 的技能直接函数体和 `on` / `once` 事件块中，通过冒号前缀语法 `:method(args)` 与 `:prop` 能够以极简形式操作上下文对象（`__gts_fnArg`）。
+在 GTS 的技能直接函数体和 `on` / `once` 事件块中，通过冒号前缀语法 `:method(args)` 与 `:prop` 可以直接在当前事件上下文对象上执行操作与读写状态。
 
-## 上下文属性
+## 上下文属性与代理
 
-| 快捷属性 | 含义 | 说明 |
+| 快捷属性 | 含义 | 常见用法 |
 |---|---|---|
-| `:e` | 当前事件对象 | 仅在 `on` / `once` / `when` 回调中可用，类型随事件名收窄 |
-| `:self` | 当前实体实例 | 例如访问宿主 `:self.master`、当前状态变量等 |
-| `:player` | 当前实体所属玩家 | 访问手牌 `:player.hands`、牌库、骰子等 |
-| `:oppPlayer` | 对方玩家 | 访问对方手牌、牌库或场上信息 |
-| `$` | Query Fluent API | 构建动态实体查询，如 `$.my.active`、`$.opp.character` |
+| `:e` | 当前事件参数对象 | `:e.type`、`:e.targets[0]`、`:e.increaseDamage(2)`、`:e.deductOmniCost(1)` |
+| `:self` | 当前实体或技能实例 | `:self.master`、`:self.who`、`:self.hasEquipment(...)` |
+| `:variables` | **强类型变量代理** | 读写通过 `variable` / `usage` 声明的变量，如 `:variables.resolve += 1`、`:variables.usage` |
+| `:player` | 当前实体所属玩家 | `:player.initialPile`、`:player.hands` |
+| `:roundNumber` | 当前对局回合数 | `if (:roundNumber === 1) { ... }` |
+| `:getExtensionState()` | 关联扩展的当前状态 | 通过 `associateExtension` 关联后读取全局扩展数据 |
+| `$` | Query Fluent API | `$.my.character`、`$.opp.standby`、`$.my.character.exclude(:self)` |
 
-## 伤害与治疗
+## 伤害、治疗与元素附着
 
-### `:damage(type, amount, target?)`
+- `:damage(DamageType, amount, target?)` — 造成伤害（默认目标为对方出战角色；传入 `DamageType.Heal` 可搭配群体治疗或单独使用 `:heal`）
+- `:heal(amount, target?)` — 治疗目标角色（如 `:heal(4, $.my.character)`、`:heal(1, :self.master)`）
+- `:apply(DamageType, target?)` — 附着元素（如 `:apply(DamageType.Hydro, $.my.active)`）
+- `:e.increaseDamage(amount)` / `:e.decreaseDamage(amount)` — 在增伤/减伤事件中修改伤害值
+- `:e.decreaseHeal(amount)` — 在 `decreaseHealed` 事件中扣减治疗量
 
-对目标造成指定元素类型的伤害；省略 `target` 时默认攻击对方出战角色：
+## 实体、技能与状态操作
 
-```gts
-:damage(DamageType.Hydro, 3);
-:damage(DamageType.Piercing, 1, $.macros.myLeastInjured);
-```
+- `:summon(SummonHandle)` — 召唤召唤物（如 `:summon(WaterRing)`）
+- `:characterStatus(StatusHandle, target?)` — 挂载角色状态
+- `:combatStatus(CombatStatusHandle)` — 挂载出战状态
+- `:useSkill(SkillHandle)` — 立即释放指定技能（常用于天赋牌 `on staged`）
+- `:dispose()` — 立即弃置当前实体
+- `:consumeUsage(amount?)` — 手动消耗可用次数
+- `:consumeNightsoul(target, amount?)` — 消耗目标角色的夜魂值
+- `:handleCustomEventInline(customEventHandle, rawEventArg?)` — 内联执行自定义事件
 
-### `:heal(amount, target?)`
+## 骰子、手牌、充能与控制流
 
-治疗目标角色；省略 `target` 时默认治疗所附属角色（`"@master"`）：
+- `:generateDice(DiceType, count)` — 生成指定类型元素骰（如 `:generateDice(DiceType.Omni, 2)`、`:generateDice(:self.master.element(), 1)`）
+- `:gainEnergy(count, target)` — 为角色恢复充能（如 `:gainEnergy(2, $.my.character.exclude(:self))`）
+- `:drawCards(count, filter?)` — 抽取手牌（如 `:drawCards(1, { withTag: "talent" })`）
+- `:switchActive(target)` — 切换出战角色（如 `:switchActive($.my.prev)`）
+- `:increaseMaxHealth(amount, target)` — 提高最大生命值
+- `:query(queryExpr)` / `:queryAll(queryExpr)` — 执行 `$` 查询返回单个或全部实体
+- `:random(array)` — 在随机引擎中从数组选取一项
+- `:abortPreview()` — 在卡牌预览阶段中止可能泄密的随机预览效果
 
-```gts
-:heal(2);
-:heal(1, $.my.character);
-```
+## 事件对象 `:e` 高频辅助方法
 
-常见目标选择器包括：
-- `"@master"` — 所附属角色
-- `"@self"` — 自身
-- `$.my.character` / `$.my.standby` / `$.macros.myMostInjured`
-
-### `:e.increaseDamage(amount)` / `:e.decreaseDamage(amount)`
-
-在 `increaseSkillDamage`、`increaseDamaged`、`decreaseDamaged` 等数值调整事件中增减伤害：
-
-```gts
-on increaseSkillDamage {
-  :e.increaseDamage(2);
-}
-```
-
-## 实体与状态操作
-
-- `:summon(SummonHandle)` — 在我方召唤区生成一个召唤物
-- `:characterStatus(StatusHandle, target?)` — 为目标角色附加角色状态
-- `:combatStatus(CombatStatusHandle)` — 为我方出战区附加出战状态
-- `:attach(AttachmentHandle, targetCard)` — 为手牌或牌库卡牌附加附属效果
-- `:dispose()` — 立即移除当前实体（常用于一次性状态消耗后销毁）
-
-## 变量与使用次数操作
-
-- `:getVariable(name)` — 读取变量或 `usage` 当前值（`name` 受 Compile-time Meta 类型检查）
-- `:setVariable(name, value)` — 设置变量值
-- `:addVariable(name, delta)` / `:addVariableWithMax(name, delta, max)` — 增减变量并限制上限
-- `:consumeUsage(amount?)` — 消耗使用次数（次数归零时通常自动销毁实体）
-
-## 骰子、手牌与充能操作
-
-- `:gainDice(diceType, count)` — 获得指定类型的元素骰
-- `:gainEnergy(count, target?)` — 为角色恢复元素爆发充能
-- `:draw(count)` — 抽取指定数量的手牌
-- `:createHandCard(cardHandle)` — 将指定卡牌生成加入手牌
-- `:switchActive(target)` — 切换出战角色
-- `:useSkill(skillHandle)` — 在当前上下文中立即触发指定技能
+- `:e.isSkillType("normal" | "elemental" | "burst")` / `:e.viaSkillType(...)` — 判断触发技能类型
+- `:e.deductOmniCost(n)` / `:e.deductAllCost()` — 减免万能骰或全部费用
+- `:e.setFastAction()` — 将当前行动设为快速行动（如 `beforeFastSwitch`）
+- `:e.cancel()` — 取消当前拦截事件（如 `cancelConsumeNightsoul`）
 
 > [!NOTE]
-> `:method()` 在编译时会直接转化为 `__gts_fnArg.method()`，因此所有可用方法及其参数签名完全由当前 Provider 的上下文接口（如 `SkillContext<TMeta>`）提供 TypeScript 智能提示。
+> `:variables` 与 `:method()` 在编译后会转化为 `__gts_fnArg.variables` 与 `__gts_fnArg.method()`，因此所有字段与方法签名均由当前 Provider 的上下文类型（如 `TypedSkillContext<Meta>`）提供实时推导。

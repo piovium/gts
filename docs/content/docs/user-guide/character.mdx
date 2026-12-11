@@ -1,9 +1,9 @@
 ---
 title: 角色定义
-description: 使用 define character 定义七圣召唤角色卡的基础属性、技能列表与特殊机制
+description: 使用 define character 定义角色卡的基础属性、技能列表、月曜反应与特殊机制
 ---
 
-`define character` 是 GTS 中最顶层的实体定义之一。每个角色包含唯一的数字 ID、版本信息、标签、生命值、充能上限、技能列表以及可选的特殊充能或夜魂机制。
+`define character` 是 GTS 中最顶层的实体定义之一。每个角色包含唯一的数字 ID、版本信息、标签、生命值、充能上限、技能列表以及可选的特殊充能、夜魂或月曜反应机制。
 
 ```interactive
 { "widget": "card-builder", "title": "交互式角色卡设计器：直观调节属性并解剖 .gts 语法" }
@@ -14,10 +14,10 @@ description: 使用 define character 定义七圣召唤角色卡的基础属性�
 ```gts
 define character {
   id <数字ID> as <导出名>;
-  since "<版本号>";
+  since "<版本号>";        // 或 until "<版本号>";
   tags <标签1>, <标签2>, ...;
-  health <生命值>;
-  energy <充能上限>;
+  health <生命值>;         // 默认 10
+  energy <充能上限>;       // 默认 3
   skills <技能1>, <技能2>, ...;
 }
 ```
@@ -27,150 +27,169 @@ define character {
 ### `id` — 数字 ID 与句柄导出
 
 ```gts
-id 1407 as RaidenShogun;
+id 1401 as StormWarden;
 ```
 
-每个角色必须声明唯一的数字 ID。配合 `as <导出名>` 可将绑定返回值（类型为 `CharacterHandle`）导出，供天赋牌、角色专属事件或跨文件导入引用。
-
-> [!NOTE]
-> 角色 ID 通常采用 4 位数字约定：前两位标识角色所属地区与序号，后两位一般为 `0`（特殊变体或魔物角色按具体数据规范编号）。
+`id` 是角色唯一必填属性（`required(): true`）。配合 `as <导出名>` 可将绑定返回值导出为带 `CharacterVMMeta`（记录了 `id` 字面量类型）的 `CharacterHandle<Meta>`，供天赋牌 `talent`、技能或跨文件导入引用。
 
 ### `since` / `until` — 版本生命周期
 
 ```gts
-since "v3.3.0";
-// 如角色已调整或下线旧版本，可配合：
-// until "v3.4.0";
+since "v1.0.0";
+// 或用于历史平衡性归档：
+// until "v2.0.0";
 ```
 
-用于标记角色引入或生效的游戏版本字符串。注意在示例 Provider 中 `since` 与 `until` 可能共享相同的 `uniqueKey`（如 `"version"`），以约束同一定义中版本属性不重复冲突。
+`since` 与 `until` 在 ViewModel 中共享 `"version"` `uniqueKey`，因此同一定义块内不能同时重复声明两者。通过 `until` 可以把旧版本数值归档到 `old_versions/` 中以保持历史回放兼容。
 
 ### `tags` — 角色标签
 
 ```gts
-tags hydro, catalyst, mondstadt;
+tags hydro, catalyst, harbor;
 ```
 
-在 `tags` 位置书写的小写标识符会自动转为字符串字面量，并受到 Provider 中 `Tag` 联合类型的严格校验：
+在 `tags` 位置书写的小写标识符会自动转为字符串字面量，并受到 `CharacterTag` 联合类型的严格校验：
 
 - **元素**：`pyro`、`hydro`、`anemo`、`electro`、`dendro`、`cryo`、`geo`
 - **武器**：`sword`、`claymore`、`pole`、`catalyst`、`bow`
-- **地区与阵营**：`mondstadt`、`liyue`、`inazuma`、`sumeru`、`fontaine`、`natlan`、`snezhnaya`、`fatui`、`monster`、`eremite`、`sacread`
-- **始基力**：`pneuma`、`ousia`
+- **阵营与区域**：如地区标签、魔物阵营等（取决于 Provider 的 `CharacterTag` 联合定义）
+- **特殊能源标记**：如 `pneuma`、`ousia` 等
 
-### `health` — 最大生命值
-
-```gts
-health 10;
-```
-
-设置角色初始及上限生命值（多数角色为 `10`）。
-
-### `energy` — 元素爆发充能上限
+### `health` 与 `energy`
 
 ```gts
-energy 2;
+health 12;
+energy 3;
 ```
 
-设置释放元素爆发所需的充能点数。若角色没有常规充能机制（或使用特殊充能），可设为 `0`。
+分别设置 `maxHealth`（默认 `10`）和元素爆发所需 `maxEnergy`（默认 `3`；无常规元素爆发的角色可设为 `0`）。
 
 ### `skills` — 技能列表
 
 ```gts
-skills Origin, TranscendenceBalefulOmen, SecretArtMusouShinsetsu, ChakraDesiderata;
+skills ThunderBasic, ThunderSkill, ThunderBurst, ThunderPassive;
 ```
 
-以大写开头的标识符会被保留为 TypeScript 变量引用，传入由 `define skill` 导出的技能 Handle。列表中技能的顺序直接决定卡牌 UI 中的展示顺序（一般依次为：普通攻击、元素战技、元素爆发、被动技能）。
+传入由 `define skill` 导出的 `SkillHandle | PassiveSkillHandle` 列表，顺序决定角色面板上技能的展示顺序（通常依次为：普通攻击、元素战技、元素爆发、被动技能）。
 
 ## 特殊角色机制
 
 ### `specialEnergy` — 特殊充能系统
 
 ```gts
-specialEnergy fightingSpirit, 3;
+specialEnergy blazePoint, 3;
 ```
 
-部分角色不依赖常规元素能量，而是采用专属充能条（例如玛薇卡的「战意」`fightingSpirit`，上限为 `3`）。
+为不依赖常规元素能量的角色配置专属能量变量名与槽位上限。
 
 ### `associateNightsoul` — 夜魂加持关联
 
 ```gts
-associateNightsoul NightsoulsBlessing;
+associateNightsoul NightAura;
 ```
 
-为纳塔角色关联预先定义好的夜魂加持状态，启用后可在技能和事件中访问角色的夜魂点数变量（`nightsoul`）。更多用法详见 [特技与夜魂加持](/docs/user-guide/techniques)。
+为角色关联预先定义的夜魂加持状态 `StatusHandle`。详情参阅 [特技与夜魂加持](/docs/user-guide/techniques)。
 
-## 完整示例：雷电将军
+### `enabledLunarReactions` — 月曜反应
 
 ```gts
-import { $, DamageType, DiceType } from "@gi-tcg/core/builder";
+enabledLunarReactions Reaction.LunarElectroCharged, Reaction.LunarBloom;
+```
+
+声明角色在场时解锁的特殊月曜元素反应（`LunarReaction[]`）。
+
+## 完整示例：StormWarden
+
+```gts
+import { $, DamageType, DiceType } from "@my-game/provider/data";
+
+define summon {
+  id 114011 as ThunderEye;
+  hint DamageType.Electro, 1;
+  on endPhase {
+    usage 3;
+    :damage(DamageType.Electro, 1);
+  };
+  on increaseSkillDamage {
+    when :( :e.viaSkillType("burst") );
+    :e.increaseDamage(1);
+  };
+};
+
+define status {
+  id 114012 as ResolveMark;
+  variable resolve, 0 { range 3; };
+  on useSkill {
+    when :( :e.isSkillType("burst") && :e.skill.caller.id !== :self.master.id );
+    listenTo samePlayer;
+    :variables.resolve += 1;
+  };
+  on increaseSkillDamage {
+    when :( :e.via.definition.id === ThunderBurst );
+    const currentVal = :variables.resolve;
+    if (:self.master.hasEquipment(WardenCrest)) {
+      :e.increaseDamage(currentVal * 2);
+    } else {
+      :e.increaseDamage(currentVal);
+    }
+    :variables.resolve = 0;
+  };
+};
 
 define skill {
-  id 14071 as Origin;
+  id 14011 as private ThunderBasic;
   skillType normal;
   cost DiceType.Electro, 1;
   cost DiceType.Void, 2;
   :damage(DamageType.Physical, 2);
-}
-
-define summon {
-  id 114071 as EyeOfStormyJudgment;
-  usage 3;
-  on endPhase {
-    hint DamageType.Electro, 1;
-    :damage(DamageType.Electro, 1);
-  }
-}
+};
 
 define skill {
-  id 14072 as TranscendenceBalefulOmen;
+  id 14012 as private ThunderSkill;
   skillType elemental;
   cost DiceType.Electro, 3;
-  :damage(DamageType.Electro, 1);
-  :summon(EyeOfStormyJudgment);
-}
-
-define status {
-  id 114072 as ChakraDesiderataStatus;
-  variable chakra, 0;
-  on useSkill {
-    when :( :e.isSkillType("burst") && :e.skill.caller.id !== :self.master.id );
-    listenTo samePlayer;
-    :addVariableWithMax("chakra", 1, 3);
-  }
-  on increaseSkillDamage {
-    when :( :e.via.definition.id === SecretArtMusouShinsetsu );
-    const count = :getVariable("chakra");
-    if (count > 0) {
-      :e.increaseDamage(count);
-      :setVariable("chakra", 0);
-    }
-  }
-}
+  :summon(ThunderEye);
+};
 
 define skill {
-  id 14073 as SecretArtMusouShinsetsu;
+  id 14013 as ThunderBurst;
   skillType burst;
   cost DiceType.Electro, 3;
   cost DiceType.Energy, 2;
   :damage(DamageType.Electro, 3);
-  :gainEnergy(2, "all my characters and not @self");
-}
+  :gainEnergy(2, $.my.character.exclude(:self));
+};
 
 define skill {
-  id 14074 as ChakraDesiderata;
-  skillType passive;
-  on battleBegin {
-    :characterStatus(ChakraDesiderataStatus);
-  }
-}
+  id 14014 as private ThunderPassive;
+  skillType passive {
+    on battleBegin {
+      :characterStatus(ResolveMark);
+    };
+    on revive {
+      :characterStatus(ResolveMark);
+    };
+  };
+};
 
 define character {
-  id 1407 as RaidenShogun;
-  since "v3.7.0";
-  tags electro, pole, inazuma;
+  id 1401 as StormWarden;
+  since "v1.0.0";
+  tags electro, pole, citadel;
   health 10;
   energy 2;
-  skills Origin, TranscendenceBalefulOmen, SecretArtMusouShinsetsu, ChakraDesiderata;
-}
+  skills ThunderBasic, ThunderSkill, ThunderBurst, ThunderPassive;
+};
+
+define card {
+  id 214011 as WardenCrest;
+  since "v1.0.0";
+  cost DiceType.Electro, 3;
+  cost DiceType.Energy, 2;
+  talent StormWarden {
+    on staged {
+      :useSkill(ThunderBurst);
+    };
+  };
+};
 ```

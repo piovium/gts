@@ -47,26 +47,27 @@ class VariableVM extends defineSimpleViewModel(
 | `recursive` | `false` | 当属性 Schema 为对象（或 `anyOf` 中包含唯一对象分支）时，允许既传位置对象参数 `append ({ limit: 5 });` 又写嵌套块 `append { limit 5; value 1; };` |
 | `booleanSwitch` | `false` | 使用 `Ajv2020` 检测属性 Schema 是否接受 `true`；若兼容且未启用对象递归分支，允许无参数开关写法 `"visible";` 或 `visible;`（等价于 `true`） |
 
-### 继承 `SimpleViewModel.Model` 扩展额外属性
+### 典型用法：继承 `SimpleViewModel.Model` 扩展配置块
+
+在实际 Provider 中，变量选项（如 `range` / `append` / `visible`）与次数选项（如 `autoDecrease` / `autoDispose`）非常适合通过 `defineSimpleViewModel` 生成，再使用 `.narrow().extend()` 扩展 `name` 等需要 Meta 重写的属性：
 
 ```ts
-class NamedVariableModel extends VariableVM.Model {
+class CounterOptionsModel extends VariableVM.Model {
   name?: string;
 }
 
-class NamedVariableVM extends VariableVM.narrow({ name: "default" }).extend(
-  NamedVariableModel,
-  (helper) => ({
-    name: helper.attribute<{
-      <TMeta extends { name: string }, const Name extends string>(
-        this: AR.This<TMeta>,
+export const CounterOptionsVM = VariableVM
+  .narrow(null! as { name: "usage" })
+  .extend(CounterOptionsModel, (h) => ({
+    name: h.attribute<{
+      <const Meta extends { name: string }, const Name extends string>(
+        this: AR.This<Meta>,
         name: Name,
-      ): AR.DoneRewriteMeta<{ name: Name }>;
+      ): AR.DoneRewriteMeta<Omit<Meta, "name"> & { name: Name }>;
     }>((model, [name]) => {
       model.name = name;
     }),
-  }),
-) {}
+  }));
 ```
 
 ---
@@ -86,6 +87,17 @@ const CallbackVM = defineActionViewModel<
 ```
 
 ### 特点与产物
+
+在需要「入场钩子」或「可复用动作片段」的实体 ViewModel 中，可以直接采用 `defineActionViewModel`：
+
+```ts
+class HookActionVM extends defineActionViewModel<
+  <Meta extends { variables: string }>(
+    this: AR.This<Meta>,
+    operation: (ctx: { variables: Record<Meta["variables"], number> }) => void,
+  ) => AR.Done
+>() {}
+```
 
 - 返回 `IViewModel<ActionModel<ModelActionSig>, { "~action": Signature & { required(): true }; "~meta": InitMeta }, []>`。
 - `"~action"` 自动标记为 `required(): true`，如果使用者遗漏了函数体，`gtsc` 与 IDE 会立即报缺失错误。

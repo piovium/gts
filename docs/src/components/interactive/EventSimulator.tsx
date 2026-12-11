@@ -43,18 +43,20 @@ const SCENARIOS: {
 }[] = [
   {
     id: "frozen",
-    title: "冻结状态 (Frozen)",
+    title: "冻结封印 (FrostSeal)",
     subtitle: "on increaseDamaged + when 过滤 + :dispose()",
     code: `define status {
-  id 106 as Frozen;
+  id 106 as FrostSeal;
   oneDuration;
   tags disableSkill;
   on increaseDamaged {
-    when :( [DamageType.Pyro, DamageType.Physical].includes(:e.type) );
+    when :(
+      ([DamageType.Pyro, DamageType.Physical] as DamageType[]).includes(:e.type)
+    );
     :e.increaseDamage(2);
     :dispose();
-  }
-}`,
+  };
+};`,
     events: [
       {
         id: "hydro-hit",
@@ -84,25 +86,23 @@ const SCENARIOS: {
   },
   {
     id: "raiden",
-    title: "诸愿百眼之轮",
-    subtitle: "listenTo samePlayer + variable 计数",
+    title: "蓄势印记 (ResolveMark)",
+    subtitle: "listenTo samePlayer + :variables.resolve += 1",
     code: `define status {
-  id 114072 as ChakraDesiderataStatus;
-  variable chakra, 0;
+  id 114012 as ResolveMark;
+  variable resolve, 0 { range 3; };
   on useSkill {
     when :( :e.isSkillType("burst") && :e.skill.caller.id !== :self.master.id );
     listenTo samePlayer;
-    :addVariableWithMax("chakra", 1, 3);
-  }
+    :variables.resolve += 1;
+  };
   on increaseSkillDamage {
-    when :( :e.via.definition.id === SecretArtMusouShinsetsu );
-    const count = :getVariable("chakra");
-    if (count > 0) {
-      :e.increaseDamage(count);
-      :setVariable("chakra", 0);
-    }
-  }
-}`,
+    when :( :e.via.definition.id === ThunderBurst );
+    const currentVal = :variables.resolve;
+    :e.increaseDamage(currentVal);
+    :variables.resolve = 0;
+  };
+};`,
     events: [
       {
         id: "ally-burst",
@@ -114,10 +114,10 @@ const SCENARIOS: {
       },
       {
         id: "self-burst",
-        label: "雷电将军释放梦想真说",
+        label: "StormWarden 释放元素爆发",
         eventName: "increaseSkillDamage",
         scope: "self",
-        detail: "via === SecretArtMusouShinsetsu",
+        detail: "via === ThunderBurst",
         payload: { isMusou: true },
       },
       {
@@ -132,16 +132,23 @@ const SCENARIOS: {
   },
   {
     id: "sacrificial",
-    title: "祭礼剑 (SacrificialSword)",
-    subtitle: "多个 when 与条件 + usage perRound, 1",
+    title: "晨曦长剑 (DawnBlade)",
+    subtitle: "weapon sword { ... } + usage perRound, 1",
     code: `define card {
-  id 311101 as SacrificialSword;
-  on useSkill {
-    when :( :e.isSkillType("elemental") );
-    usage perRound, 1;
-    :gainDice(:self.master.element, 1);
-  }
-}`,
+  id 311502 as DawnBlade;
+  since "v1.0.0";
+  cost DiceType.Aligned, 3;
+  weapon sword {
+    on increaseSkillDamage {
+      :e.increaseDamage(1);
+    };
+    on useSkill {
+      when :( :e.isSkillType("elemental") );
+      usage perRound, 1;
+      :generateDice(:self.master.element(), 1);
+    };
+  };
+};`,
     events: [
       {
         id: "use-normal",
@@ -208,7 +215,7 @@ export function EventSimulator({
           stages: [
             { name: "1. 回合刷新", passed: true, reason: "重置每回合次数限制" },
           ],
-          logs: [`[回合切换] 祭礼剑可用次数重置为 1`, ...prev.logs].slice(0, 6),
+          logs: [`[回合切换] 晨曦长剑可用次数重置为 1`, ...prev.logs].slice(0, 6),
         };
       }
 
@@ -297,7 +304,7 @@ export function EventSimulator({
               name: "4. 快捷动作执行",
               passed: gained,
               reason: gained
-                ? `:addVariableWithMax("chakra", 1, 3) → ${nextChakra}`
+                ? `:variables.resolve += 1（range 3 约束 → ${nextChakra}）`
                 : "跳过执行",
             },
           ];
@@ -305,11 +312,11 @@ export function EventSimulator({
             ...prev,
             chakra: nextChakra,
             lastEffect: gained
-              ? `诸愿百眼层数 +1（当前 ${nextChakra}/3）`
-              : "未增加愿力",
+              ? `印记层数 +1（当前 ${nextChakra}/3）`
+              : "未增加层数",
             stages,
             logs: [
-              `[${ev.label}] ${gained ? `chakra = ${nextChakra}` : "被过滤"}`,
+              `[${ev.label}] ${gained ? `resolve = ${nextChakra}` : "被过滤"}`,
               ...prev.logs,
             ].slice(0, 6),
           };
@@ -328,25 +335,25 @@ export function EventSimulator({
           {
             name: "3. when :( ... )",
             passed: true,
-            reason: "via.definition.id === SecretArtMusouShinsetsu",
+            reason: "via.definition.id === ThunderBurst",
           },
           {
             name: "4. 快捷动作执行",
             passed: true,
             reason: hasChakra
-              ? `:e.increaseDamage(${bonus}); :setVariable("chakra", 0);`
-              : "count === 0，本次无额外增伤",
+              ? `:e.increaseDamage(${bonus}); :variables.resolve = 0;`
+              : "currentVal === 0，本次无额外增伤",
           },
         ];
         return {
           ...prev,
           chakra: 0,
           lastEffect: hasChakra
-            ? `消耗 ${bonus} 层愿力，梦想真说伤害 +${bonus}`
-            : "当前愿力为 0，无额外增伤",
+            ? `消耗 ${bonus} 层印记，元素爆发伤害 +${bonus}`
+            : "当前层数为 0，无额外增伤",
           stages,
           logs: [
-            `[${ev.label}] ${hasChakra ? `增伤 +${bonus} 并清零` : "愿力为 0"}`,
+            `[${ev.label}] ${hasChakra ? `增伤 +${bonus} 并清零` : "层数为 0"}`,
             ...prev.logs,
           ].slice(0, 6),
         };
@@ -372,14 +379,14 @@ export function EventSimulator({
           name: "4. 快捷动作执行",
           passed: usageOk,
           reason: usageOk
-            ? ":gainDice(:self.master.element, 1)"
+            ? ":generateDice(:self.master.element(), 1)"
             : "未获得元素骰",
         },
       ];
       return {
         ...prev,
         usageLeft: nextUsage,
-        lastEffect: usageOk ? "生成 1 个当前角色对应元素骰" : "未触发祭礼剑效果",
+        lastEffect: usageOk ? "生成 1 个当前角色对应元素骰" : "未触发武器效果",
         stages,
         logs: [
           `[${ev.label}] ${usageOk ? "获得 1 枚元素骰" : "未触发"}`,
@@ -475,7 +482,7 @@ export function EventSimulator({
               </span>
               {scenarioId === "raiden" && (
                 <span className="rounded-full bg-[var(--sys-purple-soft)] px-2.5 py-0.5 font-mono text-[11.5px] font-semibold text-[var(--sys-purple)]">
-                  chakra: {state.chakra} / 3
+                  resolve: {state.chakra} / 3
                 </span>
               )}
               {scenarioId === "sacrificial" && (

@@ -1,50 +1,58 @@
 ---
 title: 扩展系统
-description: 使用 define extension 跨实体追踪全局共享状态
+description: 使用 define extension、associateExtension 与 :getExtensionState() 跨实体追踪对局全局状态
 ---
 
-与绑定到单个角色或召唤物实例的 `variable` 不同，**扩展（`extension`）** 提供对局级别的全局状态追踪机制，适合「本局累计打出行动牌数」「本回合累计触发元素反应次数」等跨实体共享场景。
+**扩展（`extension`）** 提供对局级别的全局状态追踪机制。不同于绑定在单一实体实例上的 `variable`，扩展由引擎在整场对局维度维护，并通过 Immer `Draft` 响应全局事件，非常适合「本局累计弃置支援牌数」「累计受到元素伤害类型」等跨实体共享需求。
 
-## 基本结构
+## 示例：`SupportDiscardTracker` 与 `ArchivistAlly`
 
 ```gts
 define extension {
-  idHint <数字ID> as <导出名>;
-  schema ({ <字段>: "<类型>" });        // 可选
-  initialState ({ <字段>: <初始值> });  // 可选
-  mutateWhen <事件名>, ((st, e) => {
-    // 变更逻辑
+  idHint 322001 as SupportDiscardTracker;
+  schema ({
+    discardedSupportCount: "pair<number>",
   });
-}
+  initialState ({
+    discardedSupportCount: [0, 0],
+  });
+  description "记录双方支援区弃置卡牌的数量";
+  mutateWhen onDispose,
+    ((st, e) => {
+      if (!e.isDiscardOrTuning() && e.entity.definition.type === "support") {
+        st.discardedSupportCount[e.who]++;
+      }
+    });
+};
+
+define card {
+  id 322001 as ArchivistAlly;
+  since "v1.0.0";
+  cost DiceType.Aligned, 1;
+  associateExtension SupportDiscardTracker;
+  replaceDescription "[COUNTER]",
+    ((_, { area }, ext) => ext.discardedSupportCount[area.who]);
+  support ally {
+    variable recordCount, 0;
+    on staged {
+      :variables.recordCount = Math.min(
+        :getExtensionState().discardedSupportCount[:self.who],
+        6,
+      );
+    };
+  };
+};
 ```
 
 > [!IMPORTANT]
-> 在 GTS 位置参数语法中，裸露的 `{ ... }` 会被解析器视为**嵌套属性块（NamedAttributeBlock）**。因此向 `schema`、`initialState` 传递对象字面量，或向 `mutateWhen` 传递箭头函数时，**务必用圆括号 `({ ... })` 或 `((st, e) => ...)` 包裹**！
+> 在 GTS 位置参数中，裸露的 `{ ... }` 会被解析器识别为嵌套属性块。因此传递给 `schema`、`initialState` 的对象字面量以及传递给 `mutateWhen` 的回调函数，**必须使用圆括号 `({ ... })` / `((st, e) => ...)` 包裹**。
 
-## 支持的 Schema 类型
+## 核心属性与类型推导链路
 
-- `"number"` / `"string"` / `"boolean"` — 基础标量类型
-- `"DamageType[]"` / `"string[]"` — 数组类型
-- `"pair<T>"` — 长度为 2 的元组，分别对应己方（索引 `0`）与对方（索引 `1`）的状态
-
-## 完整示例
-
-```gts
-define extension {
-  idHint 9001 as private RoundDamageCounter;
-  schema ({
-    damages: "pair<DamageType[]>",
-  });
-  initialState ({
-    damages: [[], []],
-  });
-  mutateWhen damagedOrHealed, ((st, e) => {
-    if (e.delta < 0) {
-      const idx = e.target.ownerIndex;
-      st.damages[idx].push(e.type);
-    }
-  });
-}
-```
-
-在定义好扩展后，其他卡牌或技能可通过运行时扩展查询接口（如 `:getExtension(RoundDamageCounter)`）读取当前累计状态。
+1. **`idHint <数值> as <Handle名>`**（必填）：指定扩展编号基址并导出 `ExtensionHandle<Meta["stateType"]>`。
+2. **`schema ({ ... })`**（必填）：声明结构化类型定义（支持 `"number"`、`"string"`、`"pair<number>"` 等），**并自动重写编译期 `stateType` Meta**。
+3. **`initialState ({ ... })`**（必填）：受 `Meta["stateType"]` 约束的初始状态。
+4. **`mutateWhen <EventName>, ((st, e, gameState) => ...)`**：`st` 自动推导为 `Draft<Meta["stateType"]>`，`e` 随事件名精确推导。
+5. **在实体中关联：`associateExtension <ExtensionHandle>`**：
+   - 将该扩展的 `stateType` 写入当前实体的 `Meta["associatedExtension"]`。
+   - 随后即可在 `replaceDescription` 第三个参数 `ext` 以及事件体中的 `:getExtensionState()` 中获得完整强类型读取。

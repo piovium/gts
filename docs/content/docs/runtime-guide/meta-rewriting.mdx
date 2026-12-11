@@ -13,11 +13,11 @@ Meta 重写（Meta Rewriting）是 GTS 类型系统最核心的机制之一：�
 
 ```gts
 define status {
-  id 114072 as ChakraDesiderataStatus;
-  variable chakra, 0;       // Meta 从 { varNames: never } 演变为 { varNames: "chakra" }
+  id 114012 as ResolveMark;
+  variable resolve, 0;      // Meta 从 { varNames: never } 演变为 { varNames: "resolve" }
   on useSkill {
-    :getVariable("chakra"); // ✓ 合法
-    :getVariable("typo");   // ✗ 编译期报错：不存在名为 "typo" 的变量
+    :getVariable("resolve"); // ✓ 合法（或 :variables.resolve）
+    :getVariable("typo");    // ✗ 编译期报错：不存在名为 "typo" 的变量
   }
 }
 ```
@@ -76,6 +76,25 @@ variable: helper.attribute<{
 ```
 
 这里使用了 `const TVarName extends string` 捕获字面量类型，并将结果并入 `TMeta["varNames"] | TVarName`。
+
+### 进阶示例：Schema 属性动态重写状态类型 `stateType`
+
+在扩展系统（`define extension`）的 ViewModel 中，`schema` 属性不仅收集数据结构描述，还可以用 `AR.DoneRewriteMeta` 将推导出的状态类型 `TState` 写入 `Meta["stateType"]`，从而让后续的 `initialState` 与 `mutateWhen` 自动获得强类型推导：
+
+```ts
+type ExtMeta = { stateType: unknown };
+
+const schemaAttr = helper.attribute<{
+  <Meta extends ExtMeta, const S, TState = InferSchema<S>>(
+    this: AR.This<Meta>,
+    schema: S,
+  ): AR.DoneRewriteMeta<Omit<Meta, "stateType"> & { stateType: TState }>;
+  required(): true;
+  uniqueKey(): "schema";
+}>((model, [schema]) => {
+  model.schema = schema;
+});
+```
 
 ## 使用 `mergeMeta` 从嵌套子块回传状态
 

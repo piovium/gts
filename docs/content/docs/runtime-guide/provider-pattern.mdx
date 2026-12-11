@@ -69,6 +69,23 @@ export * from "@gi-tcg/gts-runtime";
 }
 ```
 
+## 分层 Provider 架构：基础 Provider + 派生 Mod Provider
+
+在需要同时支持「官方内置卡池」与「社区自定义 Mod」的游戏中，可以把 Provider 拆分为两层：
+
+1. **基础领域 Provider（如 `@my-game/provider`）**：
+   - 导出 `./vm`（`RootVM` 以及各独立实体 ViewModel：`CharacterVM`、`CardVM`、`EntityVM`、`SkillVM`）和 `./runtime`。
+   - 卡牌包在 `package.json` 中配置：
+     ```json
+     "gamingTs": {
+       "runtimeImportSource": "@my-game/provider/runtime",
+       "providerImportSource": "@my-game/provider"
+     }
+     ```
+2. **派生 Mod Provider（如 `@my-game/mod-loader`）**：
+   - 导入基础 Provider 中的各实体 ViewModel，通过 `.extend(ModModel, ...)` 扩展出 `name`、`description`、`image`、`internal` 等模组专用属性，并结合 `getCurrentView()` 实现省略 `id` 时的跨趟自增 ID 分配。
+   - 外部开源游戏项目 [piovium/genius-invokation](https://github.com/piovium/genius-invokation)（AGPL-3.0 协议）即采用了这一双层 Provider 架构。
+
 ## 设计最佳实践
 
 1. **用 `export class X extends defineViewModel(...) {}`**：确保生成的 `.d.ts` 类型声明简洁且可读性高。

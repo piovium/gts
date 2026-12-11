@@ -1,58 +1,59 @@
 ---
 title: 特技与夜魂加持
-description: 编写纳塔角色的特技卡（Technique）与夜魂加持（Nightsoul's Blessing）机制
+description: 编写特技卡（technique）与夜魂加持（nightsoulsBlessing）机制
 ---
 
-**特技（Technique）**与**夜魂加持（Nightsoul's Blessing）**是围绕特定角色（如纳塔角色）设计的组合机制：角色关联夜魂状态后拥有夜魂点数，打出对应特技牌或释放特技技能时动态消耗或恢复夜魂点数。
+**特技（`technique`）**与**夜魂加持（`nightsoulsBlessing`）**用于刻画自带专属资源状态与可切换被动/主动子技能的角色机制。
 
-## 夜魂加持状态
+## 1. 夜魂加持状态（`nightsoulsBlessing`）
 
-首先定义角色关联的夜魂加持状态，通常声明 `nightsoul` 相关属性与变量：
+在 `define status` 中使用 `nightsoulsBlessing <上限> { ... };`（由 `NightsoulVM` 解析）声明夜魂状态，内置 `nightsoul` 变量：
 
 ```gts
 define status {
-  id 113101 as NightsoulsBlessing;
-  variable nightsoul, 0;
-  on endPhase {
-    :setVariable("nightsoul", 0);
-    :dispose();
-  }
-}
+  id 113151 as NightAura;
+  since "v2.0.0";
+  nightsoulsBlessing 2 { autoDispose; };
+  on selfDispose {
+    :query($.my.combatStatus.def(AuraRingStatus))?.dispose();
+  };
+};
 ```
 
-随后在角色定义中使用 `associateNightsoul` 进行关联：
+- `autoDispose;` — 布尔开关属性，当夜魂值归零时自动退出夜魂加持状态。
+- 随后在 `define character` 中通过 `associateNightsoul NightAura;` 完成绑定。
+- 其他辅助状态还可以通过 `on cancelConsumeNightsoul { :e.cancel(); ... };` 拦截夜魂值消耗。
 
-```gts
-define character {
-  id 1310 as Mavuika;
-  since "v5.3.0";
-  tags pyro, claymore, natlan;
-  health 10;
-  energy 0;
-  specialEnergy fightingSpirit, 3;
-  associateNightsoul NightsoulsBlessing;
-  skills ...;
-}
-```
+## 2. 特技牌（`technique { ... }`）
 
-## 特技卡牌（`technique` 嵌套块）
-
-特技牌通过 `define card` 内的 `technique { ... }` 嵌套属性描述作用目标与内嵌技能体：
+特技牌通常在卡面标记 `undiscoverable;`（不可被随机检索），并在 `technique` 块内指定 `target` 与内嵌 `skill { ... }`（或 `on staged` 触发效果）：
 
 ```gts
 define card {
-  id 213101 as Flamestrider;
-  since "v5.3.0";
-  tags talent, combatAction;
-  cost DiceType.Pyro, 2;
+  id 113154 as SkyGlider;
+  since "v2.0.0";
+  undiscoverable;
+  cost DiceType.Void, 3;
+  on selfDiscard {
+    enablePileTriggering;
+    :damage(DamageType.Pyro, 1);
+  };
   technique {
-    target $.my.character;
+    target $.my.character.def(FlameRider);
     skill {
-      cost DiceType.Pyro, 1;
-      :damage(DamageType.Pyro, 2);
+      id 1131541 as GlideStrike;
+      usage 2;
+      cost DiceType.Void, 1;
+      filter :( :self.master.hasNightsoulsBlessing()?.variables.nightsoul );
+      :consumeNightsoul(:self.master);
+      :damage(DamageType.Pyro, 4);
     };
   };
-}
+};
 ```
 
-通过嵌套的 `technique → skill`，卡牌不仅继承了卡面本身的打出费用，还能为目标角色临时挂载或释放可重复使用的特技动作。
+要点说明：
+
+- `target $.my.character.def(FlameRider);` — 限定仅能装备给指定角色
+- `skill { ... };` — 内嵌特技子技能 ViewModel，继承主动技能的 `cost`、`usage`、`filter` 快捷条件与 `:consumeNightsoul(...)` 等动作
+- `on staged { :abortPreview(); ... };` — 若装备瞬间的效果包含随机性，调用 `:abortPreview()` 防止客户端预览泄密

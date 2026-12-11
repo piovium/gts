@@ -8,134 +8,191 @@ export interface GtsPreset {
 export const GTS_PRESETS: GtsPreset[] = [
   {
     id: "barbara",
-    label: "芭芭拉 & 歌声之环",
-    description: "角色、技能与结束阶段治疗召唤物",
-    code: `import { DamageType, DiceType } from "./enums";
-
-/**
- * @id 1201
- * @name 芭芭拉
- */
-define character {
-  id 1201 as Barbara;
-  since "v3.3.0";
-  tags hydro, catalyst, mondstadt;
-  health 10;
-  energy 3;
-  skills WhisperOfWater;
-}
-
-define skill {
-  id 12011 as private WhisperOfWater;
-  cost DiceType.Hydro, 3;
-  :damage(DamageType.Hydro, 1);
-  :summon(MelodyLoop);
-}
+    label: "TideSinger & 水之环",
+    description: "角色、召唤物、技能与 talent 天赋牌组合",
+    code: `import { $, DamageType, DiceType } from "@my-game/provider/data";
 
 define summon {
-  id 112011 as MelodyLoop;
-  usage 2;
+  id 112011 as WaterRing;
+  hint DamageType.Heal, 1;
   on endPhase {
-    hint DamageType.Heal, 1;
-    :heal(1, :queryAll(:$.my.character));
-    :apply(DamageType.Hydro, :query(:$.my.active));
+    usage 2;
+    :damage(DamageType.Heal, 1, $.my.character);
+    :apply(DamageType.Hydro, $.my.active);
   };
-}`,
+};
+
+define skill {
+  id 12011 as private WaterBolt;
+  skillType normal;
+  cost DiceType.Hydro, 1;
+  cost DiceType.Void, 2;
+  :damage(DamageType.Hydro, 1);
+};
+
+define skill {
+  id 12012 as private RingCast;
+  skillType elemental;
+  cost DiceType.Hydro, 3;
+  :damage(DamageType.Hydro, 1);
+  :summon(WaterRing);
+};
+
+define character {
+  id 1201 as TideSinger;
+  since "v1.0.0";
+  tags hydro, catalyst, harbor;
+  health 12;
+  energy 3;
+  skills WaterBolt, RingCast;
+};
+
+define card {
+  id 212011 as TideBlessing;
+  since "v1.0.0";
+  cost DiceType.Hydro, 3;
+  talent TideSinger {
+    on staged {
+      :useSkill(RingCast);
+    };
+  };
+};`,
   },
   {
     id: "frozen",
-    label: "冻结状态与事件过滤",
+    label: "FrostSeal 与条件过滤",
     description: "on 事件、when 快捷表达式与 :dispose()",
-    code: `import { DamageType } from "./enums";
+    code: `import { DamageType } from "@my-game/provider/data";
 
 define status {
-  id 106 as Frozen;
+  id 106 as FrostSeal;
   oneDuration;
   tags disableSkill;
   on increaseDamaged {
-    when :( [DamageType.Pyro, DamageType.Physical].includes(:e.type) );
+    when :(
+      ([DamageType.Pyro, DamageType.Physical] as DamageType[]).includes(:e.type)
+    );
     :e.increaseDamage(2);
     :dispose();
   };
-}`,
+};`,
   },
   {
     id: "raiden",
-    label: "雷电将军 · 诸愿百眼",
-    description: "variable 追踪、listenTo 与条件增伤",
-    code: `import { DamageType, DiceType } from "./enums";
+    label: "StormWarden · 愿力追踪",
+    description: "variable range、:variables.resolve += 1 与被动技能块",
+    code: `import { $, DamageType, DiceType } from "@my-game/provider/data";
 
 define summon {
-  id 114071 as EyeOfStormyJudgment;
-  usage 3;
+  id 114011 as ThunderEye;
+  hint DamageType.Electro, 1;
   on endPhase {
-    hint DamageType.Electro, 1;
+    usage 3;
     :damage(DamageType.Electro, 1);
   };
-}
+  on increaseSkillDamage {
+    when :( :e.viaSkillType("burst") );
+    :e.increaseDamage(1);
+  };
+};
 
 define status {
-  id 114072 as ChakraDesiderataStatus;
-  variable chakra, 0;
+  id 114012 as ResolveMark;
+  variable resolve, 0 { range 3; };
   on useSkill {
     when :( :e.isSkillType("burst") && :e.skill.caller.id !== :self.master.id );
     listenTo samePlayer;
-    :addVariableWithMax("chakra", 1, 3);
+    :variables.resolve += 1;
   };
   on increaseSkillDamage {
-    when :( :e.via.definition.id === SecretArtMusouShinsetsu );
-    const count = :getVariable("chakra");
-    if (count > 0) {
-      :e.increaseDamage(count);
-      :setVariable("chakra", 0);
-    }
+    when :( :e.via.definition.id === ThunderBurst );
+    const currentVal = :variables.resolve;
+    :e.increaseDamage(currentVal);
+    :variables.resolve = 0;
   };
-}
+};
 
 define skill {
-  id 14073 as SecretArtMusouShinsetsu;
+  id 14013 as ThunderBurst;
   skillType burst;
   cost DiceType.Electro, 3;
   cost DiceType.Energy, 2;
   :damage(DamageType.Electro, 3);
-  :gainEnergy(2, "all my characters and not @self");
-}`,
+  :gainEnergy(2, $.my.character.exclude(:self));
+};
+
+define skill {
+  id 14014 as ThunderPassive;
+  skillType passive {
+    on battleBegin {
+      :characterStatus(ResolveMark);
+    };
+    on revive {
+      :characterStatus(ResolveMark);
+    };
+  };
+};`,
   },
   {
     id: "usage-meta",
-    label: "嵌套 Usage & Meta 回传",
-    description: "usage 命名子块、append 嵌套块与 TS 辅助函数",
-    code: `import { DamageType } from "./enums";
+    label: "扩展 & VitalitySeal",
+    description: "define extension、associateExtension 与 autoDecrease false",
+    code: `import { DiceType } from "@my-game/provider/data";
 
-const getLimit = (usage: number) => ({
-  value: usage + 1,
-});
+define extension {
+  idHint 322001 as SupportDiscardTracker;
+  schema ({
+    discardedSupportCount: "pair<number>",
+  });
+  initialState ({
+    discardedSupportCount: [0, 0],
+  });
+  description "记录双方支援区弃置卡牌的数量";
+  mutateWhen onDispose,
+    ((st, e) => {
+      if (!e.isDiscardOrTuning() && e.entity.definition.type === "support") {
+        st.discardedSupportCount[e.who]++;
+      }
+    });
+};
 
-define summon {
-  id 112011 as MelodyLoop;
-  usage 2 {
-    name not_a_usage;
-    append {
-      limit getLimit(5)?.value;
-      value 1;
+define card {
+  id 322001 as ArchivistAlly;
+  since "v1.0.0";
+  cost DiceType.Aligned, 1;
+  associateExtension SupportDiscardTracker;
+  support ally {
+    variable recordCount, 0;
+    on staged {
+      :variables.recordCount = Math.min(
+        :getExtensionState().discardedSupportCount[:self.who],
+        6,
+      );
     };
-    "visible";
   };
-  on endPhase {
-    variable bar, 0;
-    when :( !:$.my );
-    hint DamageType.Heal, 1;
-    const currentUsage = :getVariable("not_a_usage");
-    void (1 + currentUsage);
-    :heal(1, :queryAll(:$.my.character));
+};
+
+define status {
+  id 122 as VitalitySeal;
+  tags healBlock;
+  on decreaseHealed {
+    when :( :e.healInfo.healKind !== "distribution" );
+    usage 1 {
+      append;
+      autoDecrease false;
+    };
+    const deducted = Math.min(:variables.usage, :e.expectedValue);
+    :e.decreaseHeal(deducted);
+    :consumeUsage(deducted);
   };
-}`,
+};`,
   },
   {
     id: "ts-interop",
     label: "TypeScript 互操作",
     description: "ESM 导入导出、类型标注与可擦除语法",
-    code: `import { MelodyLoop } from "./commons.gts";
+    code: `import { DamageType, DiceType } from "@my-game/provider/data";
+import { WaterRing } from "./commons.gts";
 
 export type ElementTag = "hydro" | "pyro" | "electro";
 
@@ -146,10 +203,11 @@ export const calcBonus = (stacks: number): number => {
 define skill {
   id 19001 as private CustomStrike;
   skillType elemental;
-  :summon(MelodyLoop);
+  cost DiceType.Hydro, 3;
+  :summon(WaterRing);
   const bonus = calcBonus(2);
-  :damage("hydro", 1 + bonus);
-}`,
+  :damage(DamageType.Hydro, 1 + bonus);
+};`,
   },
 ];
 

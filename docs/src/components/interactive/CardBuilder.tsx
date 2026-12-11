@@ -19,6 +19,7 @@ type AnatomyPart =
   | "energy"
   | "skill1"
   | "skill2"
+  | "talent"
   | null;
 
 const WEAPONS = [
@@ -30,12 +31,12 @@ const WEAPONS = [
 ] as const;
 
 const REGIONS = [
-  { id: "mondstadt", label: "蒙德 mondstadt" },
-  { id: "liyue", label: "璃月 liyue" },
-  { id: "inazuma", label: "稻妻 inazuma" },
-  { id: "sumeru", label: "须弥 sumeru" },
-  { id: "fontaine", label: "枫丹 fontaine" },
-  { id: "natlan", label: "纳塔 natlan" },
+  { id: "mondstadt", label: "海港 harbor" },
+  { id: "liyue", label: "岩城 citadel" },
+  { id: "inazuma", label: "雷岛 isle" },
+  { id: "sumeru", label: "雨林 forest" },
+  { id: "fontaine", label: "水都 court" },
+  { id: "natlan", label: "火山 ridge" },
 ] as const;
 
 function sanitizeIdent(raw: string, fallback: string): string {
@@ -45,6 +46,15 @@ function sanitizeIdent(raw: string, fallback: string): string {
     ? cleaned
     : cleaned[0].toUpperCase() + cleaned.slice(1);
 }
+
+const REGION_TAG_MAP: Record<string, string> = {
+  mondstadt: "harbor",
+  liyue: "citadel",
+  inazuma: "isle",
+  sumeru: "forest",
+  fontaine: "court",
+  natlan: "ridge",
+};
 
 function cap(id: string): string {
   return id[0].toUpperCase() + id.slice(1);
@@ -60,16 +70,17 @@ export function CardBuilder({
   const [weapon, setWeapon] = useState<string>("catalyst");
   const [region, setRegion] = useState<string>("mondstadt");
   const [charId, setCharId] = useState<number>(1201);
-  const [charName, setCharName] = useState<string>("Barbara");
-  const [since, setSince] = useState<string>("v3.3.0");
-  const [health, setHealth] = useState<number>(10);
+  const [charName, setCharName] = useState<string>("TideSinger");
+  const [since, setSince] = useState<string>("v1.0.0");
+  const [health, setHealth] = useState<number>(12);
   const [energy, setEnergy] = useState<number>(3);
-  const [skill1Name, setSkill1Name] = useState<string>("WhisperOfWater");
+  const [skill1Name, setSkill1Name] = useState<string>("WaterBolt");
   const [skill1Cost, setSkill1Cost] = useState<number>(1);
   const [skill1Dmg, setSkill1Dmg] = useState<number>(1);
-  const [skill2Name, setSkill2Name] = useState<string>("ShiningMiracle");
+  const [skill2Name, setSkill2Name] = useState<string>("TideHymn");
   const [skill2Cost, setSkill2Cost] = useState<number>(3);
   const [skill2Heal, setSkill2Heal] = useState<number>(4);
+  const [includeTalent, setIncludeTalent] = useState<boolean>(true);
 
   const [hoveredPart, setHoveredPart] = useState<AnatomyPart>(null);
   const [codeTab, setCodeTab] = useState<"gts" | "js">("gts");
@@ -81,47 +92,67 @@ export function CardBuilder({
   const safeS1 = sanitizeIdent(skill1Name, "NormalStrike");
   const safeS2 = sanitizeIdent(skill2Name, "ElementalBurst");
 
+  const regionTag = REGION_TAG_MAP[region] ?? region;
+
   const codeLines = useMemo(() => {
     const diceEnum = `DiceType.${cap(element)}`;
     const dmgEnum = `DamageType.${cap(element)}`;
-    return [
+    const lines: { text: string; part: AnatomyPart }[] = [
       {
-        text: `import { DamageType, DiceType } from "./enums";`,
-        part: null as AnatomyPart,
+        text: `import { $, DamageType, DiceType } from "@my-game/provider/data";`,
+        part: null,
       },
       { text: ``, part: null },
-      { text: `define skill {`, part: "skill1" as AnatomyPart },
+      { text: `define skill {`, part: "skill1" },
       { text: `  id ${charId}1 as private ${safeS1};`, part: "skill1" },
       { text: `  skillType normal;`, part: "skill1" },
       { text: `  cost ${diceEnum}, ${skill1Cost};`, part: "skill1" },
-      { text: `  :damage(DamageType.Physical, ${skill1Dmg});`, part: "skill1" },
-      { text: `}`, part: "skill1" },
+      { text: `  cost DiceType.Void, 2;`, part: "skill1" },
+      { text: `  :damage(${dmgEnum}, ${skill1Dmg});`, part: "skill1" },
+      { text: `};`, part: "skill1" },
       { text: ``, part: null },
-      { text: `define skill {`, part: "skill2" as AnatomyPart },
+      { text: `define skill {`, part: "skill2" },
       { text: `  id ${charId}3 as private ${safeS2};`, part: "skill2" },
       { text: `  skillType burst;`, part: "skill2" },
       { text: `  cost ${diceEnum}, ${skill2Cost};`, part: "skill2" },
       { text: `  cost DiceType.Energy, ${energy};`, part: "energy" },
-      { text: `  :damage(${dmgEnum}, 2);`, part: "skill2" },
       { text: `  :heal(${skill2Heal}, $.my.character);`, part: "skill2" },
-      { text: `}`, part: "skill2" },
+      { text: `};`, part: "skill2" },
       { text: ``, part: null },
-      { text: `define character {`, part: "identity" as AnatomyPart },
+      { text: `define character {`, part: "identity" },
       { text: `  id ${charId} as ${safeChar};`, part: "identity" },
       { text: `  since "${since}";`, part: "identity" },
-      { text: `  tags ${element}, ${weapon}, ${region};`, part: "tags" },
+      { text: `  tags ${element}, ${weapon}, ${regionTag};`, part: "tags" },
       { text: `  health ${health};`, part: "health" },
       { text: `  energy ${energy};`, part: "energy" },
       { text: `  skills ${safeS1}, ${safeS2};`, part: null },
-      { text: `}`, part: "identity" },
+      { text: `};`, part: "identity" },
     ];
+
+    if (includeTalent) {
+      lines.push(
+        { text: ``, part: null },
+        { text: `define card {`, part: "talent" },
+        { text: `  id 2${charId}1 as ${safeChar}Talent;`, part: "talent" },
+        { text: `  since "${since}";`, part: "talent" },
+        { text: `  cost ${diceEnum}, 3;`, part: "talent" },
+        { text: `  talent ${safeChar} {`, part: "talent" },
+        { text: `    on staged {`, part: "talent" },
+        { text: `      :useSkill(${safeS2});`, part: "talent" },
+        { text: `    };`, part: "talent" },
+        { text: `  };`, part: "talent" },
+        { text: `};`, part: "talent" },
+      );
+    }
+
+    return lines;
   }, [
     charId,
     safeChar,
     since,
     element,
     weapon,
-    region,
+    regionTag,
     health,
     energy,
     safeS1,
@@ -130,6 +161,7 @@ export function CardBuilder({
     safeS2,
     skill2Cost,
     skill2Heal,
+    includeTalent,
   ]);
 
   const gtsCode = useMemo(
@@ -490,6 +522,22 @@ export function CardBuilder({
               />
             </label>
           </div>
+
+          <label
+            onMouseEnter={() => setHoveredPart("talent")}
+            onMouseLeave={() => setHoveredPart(null)}
+            className="flex cursor-pointer items-center justify-between rounded-xl border border-[var(--separator)] bg-[var(--bg-grouped)] px-3 py-2"
+          >
+            <span className="text-[12px] font-medium text-[var(--label-primary)]">
+              附带天赋牌 (<code className="font-mono">talent &#123; ... &#125;</code>)
+            </span>
+            <input
+              type="checkbox"
+              checked={includeTalent}
+              onChange={(e) => setIncludeTalent(e.target.checked)}
+              className="accent-[var(--accent)]"
+            />
+          </label>
         </div>
 
         {/* Column 2: Visual Interactive TCG Card Preview */}
@@ -572,7 +620,7 @@ export function CardBuilder({
               onMouseLeave={() => setHoveredPart(null)}
               className="mt-2 flex w-full flex-wrap gap-1 rounded-xl p-1 text-left transition-colors hover:bg-[var(--fill-tertiary)]"
             >
-              {[element, weapon, region].map((t) => (
+              {[element, weapon, regionTag].map((t) => (
                 <span
                   key={t}
                   className="rounded-full border border-[var(--separator)] bg-[var(--bg-canvas)] px-2 py-0.5 font-mono text-[10.5px] text-[var(--label-secondary)]"

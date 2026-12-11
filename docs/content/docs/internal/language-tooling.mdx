@@ -57,7 +57,7 @@ GTS 通过 **Volar** 框架、定制的 TypeScript 类型生成管道、独立 L
 
 ## 3. Language Server（`@gi-tcg/gts-language-server`）
 
-同时提供 `./node`（带文件监听 `file_watcher.ts` 与 CLI `gts-language-server`）和 `./browser`（结合 `@zenfs/core` 内存文件系统，可用于纯前端 Monaco Workbench）两个入口，内置 5 个协作服务：
+同时提供 `./node`（带文件监听 `file_watcher.ts` 与 CLI `gts-language-server`）和 `./browser`（结合 `@zenfs/core` 内存文件系统）两个入口：在纯前端代码编辑器中，Web Worker 只需引入 `import "@gi-tcg/gts-language-server/browser";` 即可与 `monaco-languageclient` 配合提供完整的浏览器内 `.gts` 智能补全与实时类型诊断（参见 `examples/web`）。内置 5 个协作服务：
 
 1. **TypeScript Service** — 包装 `volar-service-typescript`，额外将**空格 `" "`** 注册为 Signature Help 触发字符（匹配 `id 1201` 语法），并声明语义修饰符 `gtsAttribute`。
 2. **Diagnostics Service** — 将 `GtsVirtualCode.errors` 中的 `GtsTranspilerError` 转换为 0-based LSP 诊断信息。

@@ -78,15 +78,17 @@ export class NamedVariableVM extends VariableVM.narrow({ name: "default" }).exte
 预先绑定 Model 构造参数 `CtorArgs`，返回一个无需再传构造参数的新 ViewModel（`IReboundViewModel<This, []>`），非常适合直接传给 `helper.attribute` 作为子 Binder：
 
 ```ts
-const RootVM = defineViewModel(RootBuilder, (helper) => ({
-  summon: helper.attribute<{
-    (): AR.With<EntityVM, { varNames: never }>;
+const RootVM = defineViewModel(class RootModel {}, (h) => ({
+  status: h.attribute<{
+    (): AR.With<typeof DemoEntityVM, { kind: "status" }>;
   }>(
-    (_, __, named) => {
-      const summon = EntityVM.parse(named, "summon");
-      registered.push(summon);
+    (_, [], subView) => {
+      const entity = DemoEntityVM.parse(subView, "status");
+      registry.add(entity);
     },
-    EntityVM.bind("summon"), // 作为 binder 自动调用 EntityVM.parse(named, "summon")
+    DemoEntityVM
+      .bind("status")
+      .narrow(null! as { kind: "status" }),
   ),
 }));
 ```
@@ -127,3 +129,37 @@ class CharacterBuilder {
 - **两趟身份一致**：同一个 `define` 在 `binder` 趟与 `action` 趟构造 Model 时，`getCurrentView()` 返回的是**同一个 `View` 对象**。
 - **嵌套隔离**：嵌套子 ViewModel 的 `parse()` 会切换到子 `View`，并在 `finally` 中自动恢复父 `View`。
 - **同步作用域**：仅在同步构造期间有效；如需在后续异步回调中使用，请在构造函数内保存到实例字段。
+
+### 典型用例：跨趟共享自动分配 ID 与元数据
+
+在允许用户省略手写 `id` 的自制模组 Provider 中，需要保证 `createBinding`（导出 Handle）和 `createDefine`（注册实体）两趟解析中生成一致的自增 ID 与自定义元信息。借助 `getCurrentView()` 与 `WeakMap<View<any>, AutoIdMetadata>`，Model 构造器无需修改 `parse()` 传参即可跨趟共享同一份元数据对象：
+
+```ts
+export class AutoIdMetadata {
+  customName: string | null = null;
+  #id: number | null = null;
+
+  static #registry = new WeakMap<View<any>, AutoIdMetadata>();
+
+  static forCurrentView(): AutoIdMetadata {
+    const view = getCurrentView();
+    if (!view) {
+      throw new Error("Must be called during synchronous ViewModel.parse()");
+    }
+    let meta = this.#registry.get(view);
+    if (!meta) {
+      meta = new AutoIdMetadata();
+      this.#registry.set(view, meta);
+    }
+    return meta;
+  }
+
+  getOrAllocateId(allocate: () => number): number {
+    return (this.#id ??= allocate());
+  }
+}
+
+export class ModCharacterModel extends CharacterBuilder {
+  readonly modMeta = AutoIdMetadata.forCurrentView();
+}
+```

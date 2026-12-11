@@ -8,9 +8,9 @@ export function MetaFlowVisualizer({
 }) {
   const [hasChakra, setHasChakra] = useState(true);
   const [hasUsageBlock, setHasUsageBlock] = useState(true);
-  const [usageName, setUsageName] = useState("not_a_usage");
+  const [usageName, setUsageName] = useState("custom_usage");
   const [hasOnBlockVar, setHasOnBlockVar] = useState(true);
-  const [probeVar, setProbeVar] = useState("not_a_usage");
+  const [probeVar, setProbeVar] = useState("custom_usage");
 
   const cleanUsageName =
     usageName.replace(/[^A-Za-z0-9_]/g, "") || "usage";
@@ -25,18 +25,18 @@ export function MetaFlowVisualizer({
     }[] = [
       {
         label: "进入 define summon { ... }",
-        mechanism: "EntityVM 初始 Meta",
-        metaType: "{ varNames: never }",
+        mechanism: "EntityViewModel 初始 Meta",
+        metaType: "{ variables: never }",
         active: true,
       },
     ];
 
     if (hasChakra) {
-      vars.push("chakra");
+      vars.push("resolve");
       list.push({
-        label: "variable chakra, 0;",
-        mechanism: 'AR.WithRewriteMeta<{ varNames: TMeta["varNames"] | "chakra" }>',
-        metaType: `{ varNames: ${vars.map((v) => `"${v}"`).join(" | ")} }`,
+        label: "variable resolve, 0 { range 3; };",
+        mechanism: 'AR.WithRewriteMeta<{ variables: Meta["variables"] | "resolve" }>',
+        metaType: `{ variables: ${vars.map((v) => `"${v}"`).join(" | ")} }`,
         active: true,
       });
     }
@@ -45,8 +45,8 @@ export function MetaFlowVisualizer({
       if (!vars.includes(cleanUsageName)) vars.push(cleanUsageName);
       list.push({
         label: `usage 2 { name ${cleanUsageName}; };`,
-        mechanism: `子块内部重写 { name: "${cleanUsageName}" } → mergeMeta 回传父块`,
-        metaType: `{ varNames: ${vars.map((v) => `"${v}"`).join(" | ")} }`,
+        mechanism: `UsageVM 内部重写 { name: "${cleanUsageName}" } → mergeMeta 回传父块`,
+        metaType: `{ variables: ${vars.map((v) => `"${v}"`).join(" | ")} }`,
         active: true,
       });
     }
@@ -55,8 +55,8 @@ export function MetaFlowVisualizer({
       if (!vars.includes("bar")) vars.push("bar");
       list.push({
         label: "on endPhase { variable bar, 0; ... }",
-        mechanism: "SkillVM 子块新增 bar → mergeMeta 合并回 EntityVM",
-        metaType: `{ varNames: ${vars.map((v) => `"${v}"`).join(" | ")} }`,
+        mechanism: "TriggeredSkillViewModel 子块新增 bar → mergeMeta 合并回 EntityViewModel",
+        metaType: `{ variables: ${vars.map((v) => `"${v}"`).join(" | ")} }`,
         active: true,
       });
     }
@@ -78,7 +78,7 @@ export function MetaFlowVisualizer({
           <span className="text-[13.5px] font-semibold">{title}</span>
         </div>
         <span className="font-mono text-[11.5px] text-[var(--sys-purple)]">
-          当前 varNames = {unionDisplay}
+          当前 variables = {unionDisplay}
         </span>
       </div>
 
@@ -99,7 +99,7 @@ export function MetaFlowVisualizer({
                     className="accent-[var(--accent)]"
                   />
                   <code className="font-mono text-[12.5px]">
-                    variable chakra, 0;
+                    variable resolve, 0 &#123; range 3; &#125;;
                   </code>
                 </div>
                 <span className="rounded bg-[var(--accent-soft)] px-2 py-0.5 font-mono text-[11px] text-[var(--accent)]">
@@ -161,12 +161,12 @@ export function MetaFlowVisualizer({
           {/* Interactive Type Check Tester */}
           <div className="rounded-xl border border-[var(--separator)] bg-[var(--code-bg)] p-3.5">
             <div className="mb-2 text-[11.5px] font-semibold text-[var(--label-secondary)]">
-              TypeScript 实时校验器：测试 <code className="font-mono">:getVariable(name)</code>
+              TypeScript 实时校验器：测试 <code className="font-mono">:variables.&lt;name&gt;</code>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
               <span className="font-mono text-[13px] text-[var(--accent)]">
-                :getVariable(&quot;
+                :variables.
               </span>
               <input
                 type="text"
@@ -176,12 +176,12 @@ export function MetaFlowVisualizer({
                 className="w-36 rounded-lg border border-[var(--separator-strong)] bg-[var(--bg-elevated)] px-2 py-1 font-mono text-[12.5px] focus:border-[var(--accent)] focus:outline-none"
               />
               <span className="font-mono text-[13px] text-[var(--accent)]">
-                &quot;);
+                += 1;
               </span>
             </div>
 
             <div className="mt-2.5 flex flex-wrap gap-1.5">
-              {["chakra", cleanUsageName, "bar", "typo_var"].map((cand) => (
+              {["resolve", cleanUsageName, "bar", "typo_var"].map((cand) => (
                 <button
                   key={cand}
                   type="button"
@@ -192,7 +192,7 @@ export function MetaFlowVisualizer({
                       : "bg-[var(--fill-tertiary)] text-[var(--label-secondary)] hover:text-[var(--label-primary)]"
                   }`}
                 >
-                  &quot;{cand}&quot;
+                  {cand}
                 </button>
               ))}
             </div>
@@ -208,16 +208,17 @@ export function MetaFlowVisualizer({
                 <>
                   <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
                   <span>
-                    ✓ 类型检查通过：<code className="font-mono">&quot;{probeVar}&quot;</code>{" "}
-                    可赋值给 <code className="font-mono">{unionDisplay}</code>
+                    ✓ 类型检查通过：<code className="font-mono">variables.{probeVar}</code>{" "}
+                    存在于 <code className="font-mono">Record&lt;{unionDisplay}, number&gt;</code>
                   </span>
                 </>
               ) : (
                 <>
                   <XCircle className="mt-0.5 h-4 w-4 shrink-0" />
                   <span>
-                    ✗ TS2345 类型错误：<code className="font-mono">&quot;{probeVar}&quot;</code>{" "}
-                    不能分配给类型 <code className="font-mono">{unionDisplay}</code>
+                    ✗ TS2339 属性不存在：类型{" "}
+                    <code className="font-mono">Record&lt;{unionDisplay}, number&gt;</code>{" "}
+                    上不存在属性 <code className="font-mono">&quot;{probeVar}&quot;</code>
                   </span>
                 </>
               )}

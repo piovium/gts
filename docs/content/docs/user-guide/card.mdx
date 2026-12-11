@@ -1,9 +1,9 @@
 ---
 title: 卡牌定义
-description: 使用 define card 定义装备牌、支援牌、事件牌、天赋牌、料理与秘传
+description: 使用 define card 编写武器、圣遗物、支援、天赋、料理、事件与秘传行动牌
 ---
 
-`define card` 用于定义对局中玩家手牌与牌库里的各种行动牌，包括**装备牌**、**支援牌**、**事件牌**、**天赋牌**、**料理**与**秘传（Arcane Legend）**。
+在标准的 `CardViewModel` 设计中，`define card` 通过**互斥的卡牌类型子块**（共享 `uniqueKey(): "type"`）来区分装备牌、支援牌、天赋牌、料理牌与即时事件牌。
 
 ## 基本结构
 
@@ -11,121 +11,156 @@ description: 使用 define card 定义装备牌、支援牌、事件牌、天赋
 define card {
   id <数字ID> as <导出名>;
   since "<版本号>";
-  tags <标签1>, <标签2>, ...;
   cost <骰子类型>, <数量>;
-  // 卡牌具体效果或事件监听
+  // 互斥类型块之一：weapon / artifact / support / talent / eventTalent / food / technique
+  // 或者即时事件直接写快捷函数体
 }
 ```
 
-## 卡牌核心属性
+常用费用枚举包括：`DiceType.Aligned`（同色元素骰）、`DiceType.Void`（任意元素骰）、`DiceType.Hydro` / `Pyro` / ...（指定元素骰）与 `DiceType.Energy`（充能）。
 
-### `id` 与 `tags`
+## 1. 武器与圣遗物（`weapon` / `artifact`）
 
-```gts
-id 311101 as SacrificialSword;
-since "v3.3.0";
-tags weapon, sword;
-```
-
-常见标签分类：
-
-- **武器与圣遗物**：`weapon`、`sword`、`claymore`、`pole`、`catalyst`、`bow`、`artifact`
-- **支援牌**：`support`、`location`（场地）、`companion`（伙伴）、`item`（道具）
-- **事件牌**：`event`、`food`（料理）、`resonance`（元素共鸣）、`arcane`（秘传）
-- **天赋牌**：`talent`、`combatAction`（战斗行动）
-
-### `cost` — 打出费用
-
-```gts
-cost DiceType.Same, 3;      // 3 个相同元素骰
-cost DiceType.Void, 2;      // 2 个任意元素骰
-cost DiceType.Arcane, 1;    // 秘传标记（每局限用一次）
-```
-
-## 各类卡牌常见模式
-
-### 装备牌（武器 / 圣遗物）
-
-装备牌通常直接附着于角色并注册事件监听，结合 `usage` 限制每回合生效次数：
+`weapon <WeaponTag> { ... }` 限定仅对应武器类型角色可装备，并在内部委托 `EntityViewModel` 注册装备监听：
 
 ```gts
 define card {
-  id 311101 as SacrificialSword;
-  since "v3.3.0";
-  tags weapon, sword;
-  cost DiceType.Same, 3;
-  on increaseSkillDamage {
-    :e.increaseDamage(1);
-  }
-  on useSkill {
-    when :( :e.isSkillType("elemental") );
-    usage perRound, 1;
-    :gainDice(:self.master.element, 1);
-  }
-}
+  id 311502 as DawnBlade;
+  since "v1.0.0";
+  cost DiceType.Aligned, 3;
+  weapon sword {
+    on increaseSkillDamage {
+      :e.increaseDamage(1);
+    };
+    on useSkill {
+      when :( :e.isSkillType("elemental") );
+      usage perRound, 1;
+      :generateDice(:self.master.element(), 1);
+    };
+  };
+};
 ```
 
-### 支援牌（场地 / 伙伴 / 道具）
-
-支援牌进场后长期驻留在支援区，支持 `usage`、`variable` 以及 `enter` / `actionPhase` / `endPhase` / `playCard` 等事件：
+圣遗物使用 `artifact { ... };`：
 
 ```gts
 define card {
-  id 321001 as LiyueHarborWharf;
-  since "v3.3.0";
-  tags support, location;
-  cost DiceType.Same, 2;
-  usage 2;
-  on endPhase {
-    :draw(2);
-    :consumeUsage();
-  }
-}
+  id 312008 as ChronicleCrown;
+  cost DiceType.Aligned, 2;
+  artifact {
+    on useSkill {
+      when :(
+        :e.skill.caller.id !== :self.master.id && :e.isSkillType("burst")
+      );
+      listenTo samePlayer;
+      :gainEnergy(1, :self.master);
+    };
+    on increaseSkillDamage {
+      when :( :e.viaSkillType("burst") );
+      :e.increaseDamage(2);
+    };
+  };
+};
 ```
 
-### 事件牌（直接打出）
+## 2. 支援牌（`support`）
 
-即时生效的事件牌在打出的瞬间执行直接函数体：
+`support <SupportTag...> { ... }` 接受 `ally`（伙伴）、`place`（场地）、`item`（道具）、`adventure` / `blessing` 等标签，支持 `variable`、`usage` 与 `staged` / `actionPhase` / `endPhase` 等事件：
 
 ```gts
 define card {
-  id 332001 as Strategize;
-  since "v3.3.0";
-  tags event;
-  cost DiceType.Same, 1;
-  :draw(2);
-}
+  id 322001 as HarborGuide;
+  since "v1.0.0";
+  cost DiceType.Aligned, 3;
+  support ally {
+    on actionPhase {
+      usage 2;
+      :generateDice(DiceType.Omni, 2);
+    };
+  };
+};
+
+define card {
+  id 322002 as SwiftScout;
+  since "v1.0.0";
+  cost DiceType.Aligned, 1;
+  support ally {
+    on beforeFastSwitch {
+      usage perRound, 1;
+      :e.setFastAction();
+    };
+  };
+};
 ```
 
-### 料理牌（`food`）
+## 3. 天赋牌（`talent` / `eventTalent`）
 
-料理牌为目标角色附加效果，同时遵循「饱腹」规则（每回合每个角色只能食用一次料理）：
+- **装备型天赋牌 `talent <CharacterHandle, requires?> { ... }`**：默认要求战斗行动且出战角色为指定角色（`requires` 可选 `"action" | "actionSkill" | "active" | "none"`，默认 `"actionSkill"`），入场时通过 `on staged` 触发对应技能：
 
 ```gts
 define card {
-  id 333001 as SweetMadame;
-  since "v3.3.0";
-  tags event, food;
-  cost DiceType.Void, 0;
-  food;
-  :heal(1, :target);
-}
-```
-
-### 天赋牌（`talent`）
-
-天赋牌与特定角色绑定，打出后通常在当前角色身上执行对应技能或挂载专属状态：
-
-```gts
-define card {
-  id 212011 as GloriousSeason;
-  since "v3.3.0";
-  tags talent, combatAction;
+  id 212011 as TideBlessing;
+  since "v1.0.0";
   cost DiceType.Hydro, 3;
-  talent Barbara;
-  :useSkill(WhisperOfWater);
-}
+  talent TideSinger {
+    on staged {
+      :useSkill(RingCast);
+    };
+    on deductOmniDiceSwitch {
+      when :( :query($.my.summon.def(WaterRing)) );
+      usage perRound, 1;
+      :e.deductOmniCost(1);
+    };
+  };
+};
 ```
 
-> [!TIP]
-> 关于纳塔角色使用的「特技」卡牌内嵌语法，请参阅 [特技与夜魂加持](/docs/user-guide/techniques)。
+- **事件型天赋牌 `eventTalent <CharacterHandle, requires?>;`**：无需挂载装备实体，打出时直接执行后续快捷函数体。
+
+## 4. 料理牌（`food`）
+
+料理牌为目标角色附加饱腹限制，支持可选配置块（由 `FoodVM` / `CombatFoodVM` 解析）：
+
+```gts
+// 单体料理（food;），目标通过 :e.targets[0] 获取
+define card {
+  id 333001 as SweetStew;
+  since "v1.0.0";
+  food;
+  :characterStatus(StewBuff, :e.targets[0]);
+};
+
+// 仅可对受伤角色打出 / 不附着饱腹：
+// food { injuredOnly; };
+// food { noSatiated; };
+// 战斗群效料理：
+// food combat { satiatedFilter "allNot"; };
+```
+
+## 5. 事件牌与秘传（`legend`）
+
+即时事件牌直接在 `define card` 顶层编写直接函数体；秘传牌加上 `legend;` 标记即可自动添加 `"legend"` 标签及 `1 * DiceType.Legend` 秘传费用：
+
+```gts
+define card {
+  id 330005 as StarlightOath;
+  legend;
+  if (:roundNumber === 1) {
+    const ids = :player.initialPile
+      .filter((card) => card.tags.includes("talent"))
+      .map((card) => card.id);
+    if (new Set(ids).size >= 2) {
+      :drawCards(1, { withTag: "talent" });
+    }
+  } else {
+    :drawCards(Math.min(:roundNumber, 4));
+  }
+};
+```
+
+## 6. 常用辅助属性
+
+- `disableTuning;` — 禁止将此牌用于元素调和
+- `undiscoverable;` — 不可被随机生成或检索发现（常用于衍生物/特技牌）
+- `replaceDescription "<占位符>", ((st, self, ext) => ...);` — 动态替换卡牌描述中的实时计数器（如 `[T]`）
+- **场外事件监听**：卡牌在手牌或牌库中被舍弃时可通过 `on selfDiscard { enablePileTriggering; ... };` 触发效果。

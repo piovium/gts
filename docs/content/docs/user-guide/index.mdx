@@ -3,18 +3,18 @@ title: 概述
 description: GamingTS (GTS) 语言定位、核心特性与三种书写风格概览
 ---
 
-GamingTS（简称 **GTS**）是 TypeScript 的超集，专为**七圣召唤**（Genius Invokation TCG）引擎提供声明式卡牌数据定义 DSL。在 `.gts` 文件中，你可以将标准 TypeScript 类型、模块化导入导出与 GTS 特有的 `define` 语句无缝结合，用来编写角色、技能、行动牌、状态、召唤物等游戏实体。
+GamingTS（简称 **GTS**）是 TypeScript 的超集，专为**七圣召唤**（Genius Invokation TCG）规则引擎及同类回合制卡牌游戏提供声明式数据定义 DSL。在 `.gts` 文件中，你可以将标准 TypeScript 类型、模块化导入导出与 GTS 特有的 `define` 语句无缝结合，用来编写角色、技能、行动牌、状态、召唤物等游戏实体。
 
 ```interactive
-{ "widget": "live-transpile", "preset": "barbara", "title": "实时编译体验：芭芭拉与歌声之环" }
+{ "widget": "live-transpile", "preset": "barbara", "title": "实时编译体验：TideSinger 与 WaterRing" }
 ```
 
 ## 为什么选择 GTS？
 
 - **声明式结构**：使用 `define` 块直观描述卡牌属性、嵌套状态与触发事件，减少样板代码。
-- **完整静态类型安全**：借助 Volar 语言服务和 `Meta` 类型重写机制，属性名、必填项、变量名和事件上下文均可在编辑器中实时校验与补全。
+- **完整静态类型安全**：借助 Volar 语言服务和 `Meta` 类型重写机制，属性名、必填项、`:variables.<name>` 变量代理和事件上下文 `:e` 均可在编辑器中实时校验与补全。
 - **可擦除的 TypeScript 互操作**：直接复用标准 ESM `import`/`export`、类型标注和工具函数，编译产物为纯净的 JavaScript。
-- **跨平台工具链**：支持 Vite、esbuild、Rollup、Rolldown、Webpack、Rspack、Bun、`gtsc` 类型检查、Prettier 格式化以及 VS Code 扩展。
+- **跨平台工具链**：支持 Vite、tsdown / Rolldown、esbuild、Rollup、Webpack、Rspack、Bun、Node Unloader、`gtsc` 类型检查、Prettier 格式化以及 VS Code 与浏览器端 Monaco LSP。
 
 ## 三种互补的书写风格
 
@@ -23,54 +23,53 @@ GamingTS（简称 **GTS**）是 TypeScript 的超集，专为**七圣召唤**（
 最适合编写角色、多技能组合、嵌套状态及事件回调等绝大多数卡牌数据：
 
 ```gts
+import { $, DamageType, DiceType } from "@my-game/provider/data";
+
 define character {
-  id 1407 as RaidenShogun;
-  since "v3.7.0";
-  tags electro, pole, inazuma;
+  id 1401 as StormWarden;
+  since "v1.0.0";
+  tags electro, pole, regionA;
   health 10;
   energy 2;
-  skills Origin, TranscendenceBalefulOmen, SecretArtMusouShinsetsu, ChakraDesiderata;
-}
+  skills ThunderBasic, ThunderSkill, ThunderBurst, ThunderPassive;
+};
 
 define skill {
-  id 14073 as SecretArtMusouShinsetsu;
+  id 14013 as ThunderBurst;
   skillType burst;
   cost DiceType.Electro, 3;
   cost DiceType.Energy, 2;
   :damage(DamageType.Electro, 3);
-  :gainEnergy(2, "all my characters and not @self");
-}
+  :gainEnergy(2, $.my.character.exclude(:self));
+};
 ```
 
 ### 2. Fluent Builder API（历史兼容）
 
-GTS 最早采用纯 TypeScript 的链式调用风格定义卡牌。`define` DSL 是后续引入的更简洁的声明式表达。对于非常简单的存量 `.ts` 定义仍可保留 Builder 风格，新编写的复杂卡牌推荐统一使用 `define` DSL。更多 Builder 风格示例可参考 [genius-invokation 仓库 data 文档](https://github.com/piovium/genius-invokation/tree/main/docs/development/data)。
+早期的纯 TypeScript 链式调用风格适合极简场景；对于复杂卡牌，推荐统一使用 `define` DSL。更多关于七圣召唤引擎数据的开源参考实现可查看外部仓库 [piovium/genius-invokation](https://github.com/piovium/genius-invokation)（注意：该游戏本体仓库采用 **AGPL-3.0** 协议，而本 GTS 工具链仓库及文档采用 **Apache-2.0** 协议）。
 
 ### 3. Query Fluent API (`$`)
 
-在事件回调或条件判断中，经常需要动态检索场上实体（例如「我方出战角色」「对方受伤最重角色」）。GTS 通过 `$` 入口提供链式 **Query Fluent API**：
+在事件回调或条件判断中，经常需要动态检索场上实体（例如「我方出战角色」「除自身外的我方角色」）。GTS 通常配合 Provider 提供的 `$` 链式查询 API 使用：
 
 ```gts
-// 治疗我方所有角色 1 点
-:heal(1, $.my.character);
+// 对所有敌方后台角色造成 1 点穿透伤害
+:damage(DamageType.Piercing, 1, $.opp.standby);
 
-// 对我方受伤最多的角色造成 1 点穿透伤害
-:damage(DamageType.Piercing, 1, $.macros.myMostInjured);
+// 除自身外的我方角色获得 2 点充能
+:gainEnergy(2, $.my.character.exclude(:self));
 
 // 查询我方场上是否存在指定召唤物
-:query($.my.summon.def(EyeOfStormyJudgment));
+when :( :query($.my.summon.def(WaterRing)) );
 ```
-
-> [!TIP]
-> 完整的查询构造器方法与宏列表，请参阅 [genius-invokation 仓库 query 文档](https://github.com/piovium/genius-invokation/tree/main/docs/development/query)。
 
 ## 本指南路线图
 
 1. [快速上手](/docs/user-guide/getting-started) — 安装工具链、配置 `package.json` 与构建插件，编写第一张角色和状态卡
 2. [角色定义](/docs/user-guide/character) / [技能定义](/docs/user-guide/skill) / [卡牌定义](/docs/user-guide/card) / [实体定义](/docs/user-guide/entity) — 各核心游戏实体的属性详解
-3. [事件系统](/docs/user-guide/events) 与 [快捷函数参考](/docs/user-guide/shortcut-functions) — 使用 `on` / `once` / `when` 与 `:method()` 编写游戏逻辑
+3. [事件系统](/docs/user-guide/events) 与 [快捷函数参考](/docs/user-guide/shortcut-functions) — 使用 `on` / `once` / `when` 与 `:method()`、`:variables` 编写游戏逻辑
 4. [变量与使用次数](/docs/user-guide/variables-usage)、[扩展系统](/docs/user-guide/extensions)、[特技与夜魂加持](/docs/user-guide/techniques) 与 [高级模式](/docs/user-guide/advanced)
 5. [TypeScript 互操作](/docs/user-guide/typescript-interop) — 模块导入导出、`erasableSyntaxOnly` 语法边界及标识符规则
 
 > [!NOTE]
-> 本指南列出的属性与快捷函数均为核心通用写法；完整且最新的卡牌域属性签名，以你所用 Provider（如 `@gi-tcg/core/gts` 中 `vm_impl/` 目录）的 ViewModel 类型定义为准。
+> 文档中的属性名称与快捷方法体现了标准 GTS Provider 的通用约定；实际项目中可用属性与字段类型以你所接入的 Provider 包（例如 `@gi-tcg/core/gts` 或自研 Provider）的 ViewModel 定义为准。

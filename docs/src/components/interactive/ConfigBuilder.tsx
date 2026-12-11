@@ -3,6 +3,7 @@ import { useMemo, useState } from "react";
 
 type BundlerId =
   | "vite"
+  | "tsdown"
   | "esbuild"
   | "rollup"
   | "rolldown"
@@ -18,6 +19,7 @@ const BUNDLERS: {
   extraPkg?: string;
 }[] = [
   { id: "vite", label: "Vite / Vitest", fileName: "vite.config.ts" },
+  { id: "tsdown", label: "tsdown", fileName: "tsdown.config.ts" },
   { id: "esbuild", label: "esbuild", fileName: "build.mjs" },
   { id: "rollup", label: "Rollup", fileName: "rollup.config.mjs" },
   { id: "rolldown", label: "Rolldown", fileName: "rolldown.config.mjs" },
@@ -40,8 +42,10 @@ export function ConfigBuilder({
   const [bundler, setBundler] = useState<BundlerId>("vite");
   const [enableGtsc, setEnableGtsc] = useState(true);
   const [enablePrettier, setEnablePrettier] = useState(true);
-  const [providerImport, setProviderImport] = useState("@gi-tcg/core/gts");
-  const [runtimeImport, setRuntimeImport] = useState("@gi-tcg/core/gts");
+  const [providerImport, setProviderImport] = useState("@my-game/provider/gts");
+  const [runtimeImport, setRuntimeImport] = useState(
+    "@my-game/provider/gts/runtime",
+  );
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   const selected = BUNDLERS.find((b) => b.id === bundler) ?? BUNDLERS[0];
@@ -59,12 +63,14 @@ export function ConfigBuilder({
       JSON.stringify(
         {
           scripts: {
-            ...(enableGtsc ? { typecheck: "gtsc --noEmit" } : {}),
+            ...(enableGtsc
+              ? { check: "NODE_OPTIONS=--max-old-space-size=8192 gtsc --noEmit" }
+              : {}),
             ...(enablePrettier ? { format: "prettier --write ." } : {}),
           },
           gamingTs: {
-            providerImportSource: providerImport || "@gi-tcg/core/gts",
-            runtimeImportSource: runtimeImport || "@gi-tcg/gts-runtime",
+            runtimeImportSource: runtimeImport || "@my-game/provider/gts/runtime",
+            providerImportSource: providerImport || "@my-game/provider/gts",
           },
         },
         null,
@@ -78,6 +84,13 @@ export function ConfigBuilder({
       case "vite":
         return `import { defineConfig } from "vite";
 import gts from "@gi-tcg/unplugin-gts/vite";
+
+export default defineConfig({
+  plugins: [gts()],
+});`;
+      case "tsdown":
+        return `import { defineConfig } from "tsdown";
+import gts from "@gi-tcg/unplugin-gts/rolldown";
 
 export default defineConfig({
   plugins: [gts()],

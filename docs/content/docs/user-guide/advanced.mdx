@@ -1,94 +1,72 @@
 ---
 title: 高级模式
-description: 跨文件复用状态、准备技能、嵌套块传参及大型卡牌的组织技巧
+description: 历史版本归档、reserved 占位、动态描述、自定义事件与扩展 Mod 写法
 ---
 
-随着角色和卡牌机制日益复杂，合理利用 GTS 的模块化能力与声明式组合模式可以显著减少重复代码。
+在大型卡牌仓库与自定义模组加载器中，合理利用版本控制、占位符与扩展方言可以帮助团队优雅维护数百张卡牌与版本演进。
 
-## 1. 提取公共共享状态
+## 1. 历史平衡性版本归档（`until`）
 
-将高频复用的状态（如「冻结」「超载」「饱腹」）放在独立的 `commons.gts` 中，通过 `as Name` 导出后供多个角色与卡牌导入：
-
-```gts
-// commons.gts
-define status {
-  id 106 as Frozen;
-  oneDuration;
-  tags disableSkill;
-  on increaseDamaged {
-    when :( [DamageType.Pyro, DamageType.Physical].includes(:e.type) );
-    :e.increaseDamage(2);
-    :dispose();
-  }
-}
-```
-
-在其他 `.gts` 文件中直接按 ESM 方式导入：
+当旧角色或卡牌经过数值重做后，可以将历史定义保留在 `old_versions/vX.Y.Z.gts` 中，通过 `until` 标记生效截止版本：
 
 ```gts
-import { Frozen } from "./commons.gts";
-
-define skill {
-  id 19991 as IcePrison;
-  skillType elemental;
-  cost DiceType.Cryo, 3;
-  :characterStatus(Frozen, $.opp.active);
-}
-```
-
-## 2. 私有辅助函数与复杂数值计算
-
-由于 `.gts` 是 TypeScript 的超集，你可以将复杂的伤害计算、目标筛选或上限查询抽离为本地或导出的 TypeScript 辅助函数，并在 `define` 属性表达式或直接函数体中调用：
-
-```gts
-const getScaledLimit = (base: number, bonus?: number) => {
-  return {
-    value: base + (bonus ?? 0),
-  };
-};
-
-define summon {
-  id 112011 as MelodyLoop;
-  usage 2 {
-    append {
-      limit getScaledLimit(5, 1)?.value;
-      value 1;
-    };
-  };
-}
-```
-
-## 3. 字符串键名属性（Quoted Attribute Name）
-
-在极少数需要避开保留字或使用动态风格键名时，GTS 语法支持使用字符串字面量作为属性名：
-
-```gts
-define summon {
-  id 112011 as MelodyLoop;
-  usage 2 {
-    "visible";
-  };
-}
-```
-
-> [!WARNING]
-> 以波浪号 `~` 开头的属性名（如 `"~action"`）为编译器与运行时内部保留名称；在源代码中显式书写以 `~` 开头的字符串属性名会触发语法错误。
-
-## 4. `as private` 控制作用域
-
-如果某个 `define skill` 或 `define status` 仅被同一文件内的 `define character` 引用，建议添加 `private` 修饰符，避免污染模块导出空间：
-
-```gts
-define skill {
-  id 12011 as private WhisperOfWater;
-  skillType normal;
-  cost DiceType.Hydro, 1;
-  cost DiceType.Void, 2;
-  :damage(DamageType.Physical, 2);
-}
-
 define character {
-  id 1201 as Barbara;
-  skills WhisperOfWater;
-}
+  id 1108 as LegacyGuardian;
+  until "v2.0.0";
+  tags cryo, sword, citadel;
+  health 10;
+  energy 3;
+  skills GuardianSlash, FrostWard, GlacialBurst;
+};
 ```
+
+## 2. `reserved;` 占位实体
+
+某些尚未实装或仅保留 ID 占位的衍生实体，可以在 `define status` / `skill` / `card` 中直接声明 `reserved;` 跳过正式注册：
+
+```gts
+define card {
+  id 333099 as ReservedCardSlot;
+  reserved;
+};
+```
+
+## 3. 动态卡牌描述（`replaceDescription`）
+
+在卡牌或实体定义中使用 `replaceDescription` 替换描述文本中的动态占位符：
+
+```gts
+define card {
+  id 330005 as RoundScroll;
+  dynamicDescription "当前为回合${[T]}";
+  legend;
+  replaceDescription "[T]", ((st) => st.roundNumber);
+  :drawCards(Math.min(:roundNumber, 4));
+};
+```
+
+当配合 `associateExtension` 时，回调签名 `(st, self, ext) => ...` 的第三个参数 `ext` 还会自动推导出关联扩展的强类型状态。
+
+## 4. 私有辅助函数与复杂计算
+
+由于 `.gts` 是 TypeScript 的超集，辅助计算函数、公共常量与类型别名可以自由穿插在 `define` 块之间，并在位置参数或事件体中直接调用。
+
+## 5. 自定义 Mod 方言支持
+
+面向玩家自制模组的派生 Provider 可以基于 `ViewModel.extend()` 扩展出 `name`、`description`、`image`、`internal` 等字段，甚至允许作者省略手写数字 `id`（由运行时自动分配并跨趟共享）：
+
+```gts
+import { $, DamageType, DiceType } from "@my-game/mod-loader";
+
+define skill {
+  name "星穹礼赞";
+  description "对所有敌方后台角色造成 1 点穿透伤害，并召唤水之环。";
+  skillType burst;
+  cost DiceType.Hydro, 3;
+  cost DiceType.Energy, 2;
+  :damage(DamageType.Piercing, 1, $.opp.standby);
+  :summon(WaterRing);
+};
+```
+
+这背后正是依托 `ViewModel.extend()` 与 `getCurrentView()` 上下文实现的（详见 [Provider 模式](/docs/runtime-guide/provider-pattern)）。

@@ -1,21 +1,19 @@
 ---
 title: 快速上手
-description: 从零配置 GamingTS 项目，集成构建插件、类型检查、格式化与 IDE 支持
+description: 从零配置 GamingTS 项目，集成构建插件、gtsc 类型检查、Prettier 格式化与 IDE 支持
 ---
 
-本节介绍如何从零搭建一个使用 GTS 的项目，配置构建插件与编辑器工具链，并编写你的第一张角色与状态定义。
+本节介绍如何从零搭建一个使用 GTS 的卡牌数据项目，配置构建插件、`gtsc` 与格式化工具，并编写你的第一张角色与状态定义。
 
 ## 1. 安装核心包与配置构建环境
 
-GTS 使用 **pnpm** 管理生态包，完整工作流通常包含以下组件：
+GTS 使用 **pnpm** 管理生态包，完整工程通常包含：
 
-- `@gi-tcg/gts-transpiler` — GTS 解析与编译核心（通常由构建插件自动依赖）
-- `@gi-tcg/gts-runtime` — 生成代码在运行时调用的 MVVM 执行库
-- `@gi-tcg/unplugin-gts` — 统一构建插件，支持 Vite、esbuild、Rollup、Rolldown、Webpack、Rspack、Bun 与 Node Unloader
+- `@gi-tcg/gts-transpiler` — GTS 解析与编译核心
+- `@gi-tcg/gts-runtime` — 运行时 MVVM 执行库（通常由 Provider 再导出）
+- `@gi-tcg/unplugin-gts` — 统一构建插件，覆盖 Vite、tsdown / Rolldown、esbuild、Rollup、Webpack、Rspack、Bun 与 Node Unloader
 - `@gi-tcg/gtsc` — 支持 `.gts` 文件的命令行 TypeScript 类型检查器
-- `@gi-tcg/prettier-plugin-gts` — Prettier `.gts` 代码格式化插件（可选）
-
-此外，还需要安装一个 **Provider** 包——它定义具体游戏领域可用的根实体与属性（例如七圣召唤中的 `@gi-tcg/core`）。
+- `@gi-tcg/prettier-plugin-gts` — Prettier `.gts` 格式化插件
 
 使用下方交互式配置生成器，一键生成你的 `package.json` 与构建配置：
 
@@ -25,24 +23,29 @@ GTS 使用 **pnpm** 管理生态包，完整工作流通常包含以下组件：
 
 ## 2. 配置 `package.json`
 
-在项目根目录或子包的 `package.json` 中加入 `gamingTs` 字段，指明编译期自动插入的 Provider 与 Runtime 模块路径：
+在卡牌数据包的 `package.json` 中添加 `gamingTs` 字段，指明编译期注入的 Runtime 与 Provider 模块路径：
 
 ```json
 {
+  "scripts": {
+    "check": "NODE_OPTIONS=--max-old-space-size=8192 gtsc --noEmit",
+    "build": "tsdown"
+  },
   "gamingTs": {
-    "providerImportSource": "@gi-tcg/core/gts",
-    "runtimeImportSource": "@gi-tcg/core/gts"
+    "runtimeImportSource": "@my-game/provider/gts/runtime",
+    "providerImportSource": "@my-game/provider/gts"
   }
 }
 ```
 
-- `providerImportSource` — 编译器会从此路径的 `/vm` 子路径默认导入根 ViewModel（即 `import __gts_rootVm from "@gi-tcg/core/gts/vm"`）
-- `runtimeImportSource` — 编译器会从此路径导入 `createDefine` 与 `createBinding`
+- `runtimeImportSource` — 编译器从该模块导入 `createDefine` 与 `createBinding`
+- `providerImportSource` — 编译器会从此路径的 `/vm` 子路径默认导入根 ViewModel（`import __gts_rootVm from "<providerImportSource>/vm"`）
 
 > [!TIP]
-> 在 Vite 中集成 `@gi-tcg/unplugin-gts` 时，请使用**默认导入**：
+> 在使用 `tsdown`（Rolldown）打包库时，使用 `@gi-tcg/unplugin-gts/rolldown` 默认导出；测试环境（`vitest.config.ts`）使用 `@gi-tcg/unplugin-gts/vite`；Node.js 预加载脚本使用 `@gi-tcg/unplugin-gts/unloader`。
 > ```ts
-> import gts from "@gi-tcg/unplugin-gts/vite";
+> // tsdown.config.ts
+> import gts from "@gi-tcg/unplugin-gts/rolldown";
 >
 > export default {
 >   plugins: [gts()],
@@ -51,95 +54,115 @@ GTS 使用 **pnpm** 管理生态包，完整工作流通常包含以下组件：
 
 ## 3. 编写第一个角色定义
 
-下面的示例定义了「芭芭拉」及其普通攻击、元素战技：
+下面的示例演示了一个包含召唤物、普通攻击、元素战技与元素爆发的完整水元素角色定义：
 
 ```gts
-import { DamageType, DiceType } from "@gi-tcg/core/builder";
+import { $, DamageType, DiceType } from "@my-game/provider/data";
+
+define summon {
+  id 112011 as WaterRing;
+  hint DamageType.Heal, 1;
+  on endPhase {
+    usage 2;
+    :damage(DamageType.Heal, 1, $.my.character);
+    :apply(DamageType.Hydro, $.my.active);
+  };
+};
 
 define skill {
-  id 12011 as WhisperOfWater;
+  id 12011 as private WaterBolt;
   skillType normal;
   cost DiceType.Hydro, 1;
   cost DiceType.Void, 2;
-  :damage(DamageType.Physical, 2);
-}
+  :damage(DamageType.Hydro, 1);
+};
 
 define skill {
-  id 12012 as ShiningMiracle;
+  id 12012 as private RingCast;
   skillType elemental;
   cost DiceType.Hydro, 3;
-  :damage(DamageType.Hydro, 3);
-  :heal(1, $.my.character);
-}
+  :damage(DamageType.Hydro, 1);
+  :summon(WaterRing);
+};
+
+define skill {
+  id 12013 as private TideHymn;
+  skillType burst;
+  cost DiceType.Hydro, 3;
+  cost DiceType.Energy, 3;
+  :heal(4, $.my.character);
+};
 
 define character {
-  id 1201 as Barbara;
-  since "v3.3.0";
-  tags hydro, catalyst, mondstadt;
-  health 10;
+  id 1201 as TideSinger;
+  since "v1.0.0";
+  tags hydro, catalyst, harbor;
+  health 12;
   energy 3;
-  skills WhisperOfWater, ShiningMiracle;
-}
+  skills WaterBolt, RingCast, TideHymn;
+};
 ```
 
 要点说明：
 
-1. **先定义被引用项或惰性引用**：`define skill { id ... as WhisperOfWater; }` 导出句柄变量，供 `define character` 中的 `skills` 引用。
-2. **小写标识符语法糖**：`tags hydro, catalyst, mondstadt;` 中以小写字母或下划线开头的标识符会自动转为字符串字面量，大写开头的则保留为变量引用。
-3. **直接快捷函数体**：技能块中一旦出现 `:damage(...)` 等冒号前缀调用，后续语句会整体编译为该技能的 `~action` 执行体。
+1. **`as Name` 与 `as private Name`**：导出供其他文件或同一角色块引用的句柄变量。
+2. **小写标识符语法糖**：`tags hydro, catalyst, harbor;` 与 `skillType normal;` 中以小写字母开头的裸标识符会被编译器自动转为字符串字面量；大写开头的标识符保留为变量引用。
+3. **直接快捷函数体**：技能块中出现 `:damage(...)` 等冒号前缀调用后，剩余语句会自动编译为 `"~action"` 执行体。
 
 ## 4. 编写第一个状态定义
 
 ```gts
 define status {
-  id 106 as Frozen;
+  id 106 as FrostSeal;
   oneDuration;
   tags disableSkill;
   on increaseDamaged {
-    when :( [DamageType.Pyro, DamageType.Physical].includes(:e.type) );
+    when :(
+      ([DamageType.Pyro, DamageType.Physical] as DamageType[]).includes(:e.type)
+    );
     :e.increaseDamage(2);
     :dispose();
-  }
-}
-```
-
-这段定义创建了一个「冻结」角色状态：
-
-- `oneDuration;` — 持续一回合后自动清除
-- `tags disableSkill;` — 标记为禁用技能类状态
-- `on increaseDamaged { ... }` — 注册受伤增伤事件的监听器
-- `when :( ... );` — 仅在受到火元素或物理伤害时触发
-- `:e.increaseDamage(2);` 与 `:dispose();` — 增加 2 点伤害并销毁自身
-
-## 5. IDE 与格式化支持
-
-- **VS Code 扩展 (`gamingts-vscode`)**：提供 `.gts` 语法高亮、元素色彩与图标装饰器、属性名补全、悬停类型提示、跳转定义与实时诊断；同时支持根据 `package.json` 的 `gamingTs` 字段提供 JSON Schema 校验。
-- **类型检查 (`gtsc`)**：在 CI 或本地运行 `pnpm exec gtsc --noEmit`，即可对 `.ts` 与 `.gts` 进行全量联合类型检查。
-- **代码格式化 (`@gi-tcg/prettier-plugin-gts`)**：在 `prettier.config.mjs` 中启用即可统一格式化 `.gts` 文件：
-
-```js
-export default {
-  plugins: ["@gi-tcg/prettier-plugin-gts"],
+  };
 };
 ```
 
-## 6. 推荐项目目录结构
+- `oneDuration;` — 持续到当前回合结束
+- `tags disableSkill;` — 标记为禁用技能类控制状态
+- `on increaseDamaged { ... }` — 角色即将受到伤害时触发
+- `when :( ... );` — 仅当伤害类型为火元素或物理时通过（使用 `as DamageType[]` 避免字面量数组推断过窄）
+- `:e.increaseDamage(2);` 与 `:dispose();` — 使该次伤害 +2 并销毁状态
 
-在卡牌数据包（如 `genius-invokation` 的 `data/src/`）中，通常按职责拆分 `.gts` 与加载入口：
+## 5. IDE、类型检查与格式化
+
+- **VS Code 扩展 (`gamingts-vscode`)**：提供 `.gts` 语法高亮、元素图标与颜色装饰、属性名自动补全、悬停类型提示与实时诊断。
+- **命令行类型检查 (`gtsc`)**：对包含大量 `.gts` 文件的数据包执行全量联合类型检查时，可调高 Node 内存上限：
+  ```bash
+  NODE_OPTIONS=--max-old-space-size=8192 pnpm exec gtsc --noEmit
+  ```
+- **代码格式化 (`@gi-tcg/prettier-plugin-gts`)**：在 `prettier.config.ts` 中直接引入插件即可统一格式化 `.gts` 文件：
+  ```ts
+  import gts from "@gi-tcg/prettier-plugin-gts";
+
+  export default {
+    plugins: [gts],
+  };
+  ```
+
+## 6. 推荐目录组织
 
 ```
 data/src/
-├── begin.ts               # 创建 Registry 并开启定义作用域
-├── end.ts                 # 结束作用域并导出数据索引
-├── index.ts               # 聚合导入所有卡牌与角色文件
-├── commons.gts            # 冻结、结晶、共鸣等通用共享状态
+├── begin.ts               # 开启数据注册作用域
+├── end.ts                 # 结束作用域并汇总导出
+├── index.ts               # 聚合所有角色、卡牌与历史版本
+├── commons.gts            # 通用共享状态与辅助召唤物
 ├── characters/
-│   ├── hydro/barbara.gts
-│   ├── pyro/mavuika.gts
+│   ├── hydro/tide_singer.gts
 │   └── ...
-└── cards/
-    ├── equipment/weapon/sword.gts
-    ├── event/food.gts
-    ├── support/ally.gts
-    └── ...
+├── cards/
+│   ├── equipment/weapon/sword.gts
+│   ├── event/food.gts
+│   ├── support/ally.gts
+│   └── ...
+└── old_versions/          # 使用 until 维护的历史平衡性版本
 ```

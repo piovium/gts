@@ -1,107 +1,108 @@
 ---
 title: 实体定义
-description: 使用 define status、combatStatus、summon 与 attachment 定义场上附加实体
+description: 使用 define status、combatStatus、summon 与 attachment 定义场上与手牌附加实体
 ---
 
-除角色和手牌外，七圣召唤场上还存在四类核心动态实体：
+除角色和行动牌外，卡牌对局中还包含四类核心附加实体：
 
-- **`status`** — 角色状态，附着于单个角色（如「冻结」「护盾」「附魔」）
+- **`status`** — 角色状态，附着于单个角色（如封印、护盾强化、生命汲取减益）
 - **`combatStatus`** — 出战状态，附着于玩家出战区，切换角色时依然保留
 - **`summon`** — 召唤物，驻留在召唤区，通常在结束阶段或特定时机触发
-- **`attachment`** — 卡牌附属，附着于手牌或牌库中的行动牌
+- **`attachment`** — 卡牌附属，附着于手牌或牌库中的行动牌，支持修改费用或触发手牌/牌库事件
 
 ## 四种实体顶层语法
 
 ```gts
-define status {
-  id <数字ID> as <导出名>;
-  // 角色状态属性与事件
-}
-
-define combatStatus {
-  id <数字ID> as <导出名>;
-  // 出战状态属性与事件
-}
-
-define summon {
-  id <数字ID> as <导出名>;
-  // 召唤物属性与事件
-}
-
-define attachment {
-  id <数字ID> as <导出名>;
-  // 卡牌附属属性与事件
-}
+define status { id <数字ID> as <导出名>; /* ... */ };
+define combatStatus { id <数字ID> as <导出名>; /* ... */ };
+define summon { id <数字ID> as <导出名>; /* ... */ };
+define attachment { id <数字ID> as <导出名>; /* ... */ };
 ```
 
-## 共通属性
+## 常见实体属性
 
-### 持续时间与标签
+- `oneDuration;` / `duration <回合数>;` — 控制回合持续时间
+- `tags <标签1>, <标签2>, ...;` — 语义标签（如 `immuneControl`、`disableSkill`）
+- `shield <初始值>, <叠加封顶值>;` — 声明护盾值（如 `shield 1, 2;`）
+- `hint <图标类型>, <数值>;` — 在图标角标上展示数值或元素提示（例如 `hint DamageType.Pyro, 1;`）
+- `variable` 与 `usage` — 自定义变量与可用次数追踪（详见 [变量与使用次数](/docs/user-guide/variables-usage)）
+- `on <事件>` / `once <事件>` — 注册事件监听器（详见 [事件系统](/docs/user-guide/events)）
 
-- `oneDuration;` — 持续到当前回合结束
-- `duration <回合数>;` — 持续指定回合数
-- `tags <标签1>, <标签2>, ...;` — 标记状态语义（如 `disableSkill`、`shield`、`aura` 等）
+## 典型实体示例
 
-### 护盾与数值提示
-
-- `shield <值>, <上限>;` — 声明护盾值（用于 UI 展示与抵伤逻辑）
-- `hint <图标类型>, <数值>;` — 在召唤物或状态图标角标上展示实时数值或元素提示（例如 `hint DamageType.Electro, 1;`）
-
-### 事件监听与状态追踪
-
-所有实体都支持通过 `on <事件>` / `once <事件>` 注册响应逻辑（详见 [事件系统](/docs/user-guide/events)），并可通过 `variable` 与 `usage` 管理内部状态和触发次数（详见 [变量与使用次数](/docs/user-guide/variables-usage)）。
-
-## 典型示例
-
-### 1. 角色状态（`status`）
+### 1. 角色状态：`FrostSeal` 与 `VitalitySeal`
 
 ```gts
 define status {
-  id 106 as Frozen;
+  id 106 as FrostSeal;
   oneDuration;
   tags disableSkill;
   on increaseDamaged {
-    when :( [DamageType.Pyro, DamageType.Physical].includes(:e.type) );
+    when :(
+      ([DamageType.Pyro, DamageType.Physical] as DamageType[]).includes(:e.type)
+    );
     :e.increaseDamage(2);
     :dispose();
-  }
-}
+  };
+};
+
+define status {
+  id 122 as VitalitySeal;
+  tags healBlock;
+  on decreaseHealed {
+    when :( :e.healInfo.healKind !== "distribution" );
+    usage 1 {
+      append;
+      autoDecrease false;
+    };
+    const deducted = Math.min(:variables.usage, :e.expectedValue);
+    :e.decreaseHeal(deducted);
+    :consumeUsage(deducted);
+  };
+};
 ```
 
-### 2. 出战状态（`combatStatus`）
+### 2. 出战状态：`ShieldWard` 与 `SparkField`
 
 ```gts
 define combatStatus {
-  id 112111 as UniversalRevelry;
-  oneDuration;
-  on increaseSkillDamage {
-    :e.increaseDamage(1);
-  }
-}
+  id 111 as ShieldWard;
+  shield 1, 2;
+};
+
+define combatStatus {
+  id 116 as SparkField;
+  on increaseDamage {
+    when :(
+      ([DamageType.Pyro, DamageType.Electro] as DamageType[]).includes(
+        :e.type,
+      ) && :e.target.id === :query($.opp.active)?.id
+    );
+    usage 1;
+    :e.increaseDamage(2);
+  };
+};
 ```
 
-### 3. 召唤物（`summon`）
+### 3. 召唤物：`EmberWisp`
 
 ```gts
 define summon {
-  id 112011 as MelodyLoop;
-  usage 2;
+  id 115 as EmberWisp;
+  hint DamageType.Pyro, 1;
   on endPhase {
-    hint DamageType.Heal, 1;
-    :heal(1, $.my.character);
-    :apply(DamageType.Hydro, $.my.active);
-    :consumeUsage();
-  }
-}
+    usage 1 {
+      append 2;
+    };
+    :damage(DamageType.Pyro, 1);
+  };
+};
 ```
 
-### 4. 卡牌附属（`attachment`）
+### 4. 卡牌附属（`define attachment`）
 
-```gts
-define attachment {
-  id 131001 as Conductive;
-  on playCard {
-    :damage(DamageType.Electro, 1);
-  }
-}
-```
+`AttachmentViewModel` 继承自 `EntityViewModel`，默认启用手牌区与牌库区监听（`enableHandTriggering = true`、`enablePileTriggering = true`），并额外提供费用修改属性：
+
+- `addCost <数值 | 回调>;` / `deductCost <数值 | 回调>;` — 增减所附属卡牌费用
+- `changeCostType <DiceType>;` — 修改骰子元素类型
+- `changeTuningTarget <DiceType>;` — 修改调和元素类型

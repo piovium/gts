@@ -1,9 +1,9 @@
 ---
 title: 事件系统
-description: 使用 on、once、when 与 listenTo 编写精确的事件监听与条件触发逻辑
+description: 使用 on、once、when、listenTo 与 customEvent 编写精确的事件监听与触发逻辑
 ---
 
-事件系统是 GTS 实体行为的核心驱动机制。任何实体（角色被动、卡牌、状态、召唤物）都可以通过 `on <事件名>` 或 `once <事件名>` 注册事件监听器，并利用 `when` 条件过滤器和 `listenTo` 范围控制精准拦截对局事件。
+事件系统是 GTS 实体行为的核心驱动机制。任何实体（被动技能、装备、支援牌、状态、召唤物）都可以通过 `on <事件名>` 或 `once <事件名>` 注册事件监听器，并利用 `when` 条件过滤器与 `listenTo` 监听范围精确拦截对局事件。
 
 ```interactive
 { "widget": "event-simulator", "title": "交互式事件总线与 when 过滤器模拟器" }
@@ -18,87 +18,96 @@ on <事件名> {
 }
 ```
 
-同一个实体中可以声明多个 `on` 块，也可以对同一事件名注册多个监听器（按声明顺序依次执行）。
-
 ### 常用事件速查表
 
 | 事件名 | 触发时机 | 常见宿主实体 |
 |---|---|---|
-| `enter` | 实体入场时 | 装备、状态、召唤物、支援牌 |
-| `dispose` | 实体被移除时 | 支援牌、召唤物、状态 |
-| `battleBegin` | 战斗正式开始时 | 被动技能 |
-| `actionPhase` | 行动阶段开始时 | 支援牌、召唤物 |
+| `staged` | 实体刚入场生效时（装备、支援、天赋、状态） | 武器、圣遗物、支援牌、天赋牌 |
+| `selfDispose` | 实体自身被弃置/移除时 | 召唤物、状态、支援牌 |
+| `selfDiscard` | 自身从手牌被舍弃时（需配合 `enablePileTriggering`） | 手牌 |
+| `battleBegin` | 战斗正式开始时 | `skillType passive` |
+| `revive` | 角色复苏时 | `skillType passive` |
+| `actionPhase` | 行动阶段开始时 | 支援牌、召唤物、出战状态 |
 | `endPhase` | 结束阶段 | 召唤物、出战状态、状态 |
 | `useSkill` | 角色使用技能后 | 装备、状态、支援牌 |
-| `increaseSkillDamage` | 技能造成伤害结算增伤时 | 装备、状态、出战状态 |
-| `decreaseDamaged` | 受到伤害结算减伤时 | 护盾类状态 |
-| `increaseDamaged` | 受到伤害结算增伤时 | 易伤类状态（如冻结） |
-| `damagedOrHealed` | 受到伤害或治疗后 | 状态 |
-| `modifySkillDamageType` | 修改技能元素伤害类型时 | 附魔类状态 |
-| `deductOmniDiceSkill` | 技能扣除任意元素骰时 | 装备、状态 |
-| `deductElementDice` | 技能扣除特定元素骰时 | 装备 |
-| `deductOmniDiceCard` | 打出卡牌扣除元素骰时 | 支援牌 |
-| `playCard` | 打出卡牌后 | 支援牌、附属 |
-| `switchActive` | 切换出战角色后 | 支援牌、状态 |
-| `enterRelative` | 任意关联实体入场时 | 状态、支援牌 |
-| `revive` | 角色被复苏时 | 被动技能 |
-| `adventure` | 冒险判定触发时 | 状态 |
-| `selfDiscard` | 自身被舍弃时 | 手牌 |
+| `increaseSkillDamage` | 技能直接造成伤害结算增伤时 | 装备、状态、召唤物 |
+| `increaseDamage` | 任意来源造成伤害结算增伤时 | 出战状态、天赋 |
+| `increaseDamaged` / `decreaseDamaged` | 角色受伤结算增伤/减伤时 | 易伤、护盾类状态 |
+| `damaged` / `decreaseHealed` | 受伤后 / 治疗量扣减时 | 状态 |
+| `beforeFastSwitch` | 切换角色前判定快速行动 | 支援牌 |
+| `deductOmniDiceSwitch` / `deductAllDiceCard` | 切人扣骰 / 打牌扣骰时 | 支援牌、天赋牌 |
+| `cancelConsumeNightsoul` | 拦截特殊能源值消耗时 | 角色状态 |
+| `onDispose` | 全场有实体被弃置时（常配合 `define extension` `mutateWhen`） | 全局扩展 |
 
 ## `once` — 一次性事件监听
 
 ```gts
-once endPhase {
-  :heal(2, $.my.active);
+once actionPhase {
+  :generateDice(DiceType.Omni, 2);
 }
 ```
 
-`once` 的写法与 `on` 完全一致，但事件体触发执行一次后会自动从监听器列表中注销，适合「下一次行动/回合仅触发一次」的效果。
+`once` 的写法与 `on` 完全一致，但事件体触发一次后即自动移除，无需手动管理次数。
 
 ## `when` — 前置条件过滤
 
-`when` 接收一个返回布尔值的快捷表达式 `:( expr )`。仅当表达式求值为 `true` 时，当前监听器才会继续执行：
+`when` 接收快捷表达式 `:( expr )`。只有当表达式返回真值时，才会继续执行动作体与扣除 `usage`：
 
 ```gts
 on increaseDamaged {
-  when :( [DamageType.Pyro, DamageType.Physical].includes(:e.type) );
+  when :(
+    ([DamageType.Pyro, DamageType.Physical] as DamageType[]).includes(:e.type)
+  );
   :e.increaseDamage(2);
   :dispose();
 }
 ```
 
-### 多个 `when` 的「与」逻辑
+同一个 `on` 块内可以写多条 `when`，按顺序构成「与（AND）」关系。
 
-你可以在同一个 `on` 块内编写多条 `when`，只有当**所有条件同时满足**时才会触发效果并消耗 `usage`：
+## `listenTo` — 监听作用域控制
+
+默认情况下，实体只监听**同区域**（`sameArea`）的事件。可以通过 `listenTo` 改变范围：
+
+- `listenTo sameArea;` — 仅监听与当前实体同区域的事件（默认）
+- `listenTo samePlayer;` — 监听己方全体角色与区域的事件
+- `listenTo all;` — 监听双方全局事件（例如监听对手行动）
 
 ```gts
 on useSkill {
-  when :( :e.isSkillType("normal") );
-  when :( !:player.hands.find((card) => card.definition.id === SeatsSacredAndSecular) );
-  usage perRound, 1;
-  :createHandCard(SeatsSacredAndSecular);
+  when :( !:e.skill.caller.isMine() && :self.master.isActive() );
+  listenTo all;
+  usage perRound, 2;
+  :heal(1, :self.master);
 }
 ```
 
-> [!TIP]
-> 在快捷表达式中，`:e` 的 TypeScript 类型会根据当前 `on <事件名>` 的事件名自动推导，因此 `:e.type`、`:e.isSkillType(...)` 等都会有完整的自动补全与类型检查。
+## 场外触发：`enablePileTriggering`
 
-## `listenTo` — 监听范围控制
+普通事件监听器默认只在实体位于场上（`onStage`）时激活。若希望手牌在牌库/弃牌阶段也能触发（如手牌被舍弃时），可在 `on` 块内声明 `enablePileTriggering;`：
 
-默认情况下，实体只监听**同区域**（`sameArea`）或所属方的相关事件。可以通过 `listenTo` 扩大监听作用域：
+```gts
+on selfDiscard {
+  enablePileTriggering;
+  :damage(DamageType.Pyro, 1);
+}
+```
 
-- `listenTo sameArea;` — 仅监听与当前实体同区域的事件（默认）
-- `listenTo samePlayer;` — 监听己方所有角色与区域的事件
-- `listenTo all;` — 监听双方全局所有事件
+## 自定义内联事件：`customEvent`
+
+借助 Provider 导出的 `customEvent` 工厂，不同文件或实体之间可以安全派发与响应自定义强类型事件：
+
+```ts
+export const SealOnEndPhase = customEvent("demo/seal/endPhase", {
+  inline: true,
+});
+```
 
 ```gts
 define status {
-  id 114072 as ChakraDesiderataStatus;
-  variable chakra, 0;
-  on useSkill {
-    when :( :e.isSkillType("burst") && :e.skill.caller.id !== :self.master.id );
-    listenTo samePlayer;
-    :addVariableWithMax("chakra", 1, 3);
-  }
-}
+  id 122 as VitalitySeal;
+  on endPhase {
+    :handleCustomEventInline(SealOnEndPhase);
+  };
+};
 ```
