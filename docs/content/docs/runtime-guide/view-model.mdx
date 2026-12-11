@@ -1,62 +1,111 @@
 ---
 title: ViewModel 实现
+description: 使用 defineViewModel、extendViewModel、.bind()、.narrow() 与 getCurrentView() 构建领域 ViewModel
 ---
 
-`defineViewModel` 是创建 ViewModel 的核心函数。它接收一个 Model 构造函数和一个属性定义函数，返回一个配置好的 ViewModel 类。
+`defineViewModel` 是构造 ViewModel 的核心函数。它接收 Model 构造函数、属性定义回调与可选初始 Meta 类型，返回一个不可直接 `new` 的 ViewModel 描述类。
 
-## 定义 ViewModel
-
-ViewModel 有两种等价的定义方式：
+## 两种定义写法
 
 ```ts
-// 1. 赋值给常量
-const MyViewModel = defineViewModel(MyBuilder, (helper) => ({
-  // 属性定义
+// 1. 常量赋值（适合文件内局部 ViewModel）
+const VariableVM = defineViewModel(VariableModel, (helper) => ({
+  // ...
 }));
+
+// 2. 类继承写法（推荐用于对外导出）
+export class CharacterVM extends defineViewModel(
+  CharacterBuilder,
+  (helper) => ({
+    // ...
+  }),
+  {} as { varNames: never },
+) {}
 ```
 
-```ts
-// 2. 继承 defineViewModel 的返回值
-class MyViewModel extends defineViewModel(MyBuilder, (helper) => ({
-  // 属性定义
-})) {}
-```
+> [!TIP]
+> 对外导出的 ViewModel 强烈推荐采用 `export class MyVM extends defineViewModel(...) {}`。这样 TypeScript 在生成 `.d.ts` 时能够直接引用具名类 `MyVM`，避免展开庞大的匿名泛型结构。
 
-两种方式的运行时行为相同。局部使用或简单的 ViewModel 可以使用第一种写法。对于需要从包中导出的 ViewModel，推荐第二种写法：
-
-```ts
-export class MyViewModel extends defineViewModel(MyBuilder, (helper) => ({
-  // 属性定义
-})) {}
-```
-
-类声明会提供可直接引用的具名类型 `MyViewModel`。因此，其他导出类型和生成的 `.d.ts` 都能方便地引用它；常量形式的类型通常需要通过 `typeof MyViewModel` 或 `InstanceType<typeof MyViewModel>` 间接引用。
-
-## `defineViewModel` 签名
+## 函数签名
 
 ```ts
 function defineViewModel<
-  ModelT,
+  T,
   const BlockDef extends PartialAttributeBlockDefinition,
   CtorArgs extends any[] = [],
   InitMeta = unknown,
 >(
-  Ctor: new (...args: CtorArgs) => ModelT,
-  modelDefFn: (helper: AttributeDefHelper<ModelT>) => BlockDef,
+  Ctor: new (...args: CtorArgs) => T,
+  modelDefFn: (helper: AttributeDefHelper<T>) => BlockDef,
   initMeta?: InitMeta,
-): IViewModel<ModelT, BlockDef & { "~meta": InitMeta }, CtorArgs>;
+): IViewModel<T, BlockDef & { "~meta": InitMeta }, CtorArgs>;
 ```
 
-- **`Ctor`** — Model 类的构造函数；它可以声明 ViewModel 的 `parse()` 所需的构造参数
-- **`modelDefFn`** — 属性定义函数，接收一个 helper，返回属性定义对象
-- **`initMeta`** — 初始 Meta 类型（仅用于类型层面的状态追踪，不产生运行时行为）
+- `Ctor` — Model 类构造函数；其参数列表 `CtorArgs` 会自动反映到 `VM.parse(view, ...args)` 与 `VM.bind(...args)` 的签名中。
+- `modelDefFn` — 通过 `helper.attribute` / `helper.simpleAttribute` 定义每个属性。
+- `initMeta` — 纯类型层面的初始 Meta 值（通常写为 `{} as { varNames: never }`），不会产生运行时开销。
 
-## 在 Model 构造器中访问 View
+## 派生、绑定与缩窄
 
-Runtime 会在构造 Model 前设置当前解析上下文。需要读取原始 View 的 Model 可以使用 `getCurrentView()`，无需修改构造函数参数或 `parse()` 调用方式：
+ViewModel 提供三个核心链式派生方法（均不可变地返回新描述符或类型视图）：
+
+### `.extend(ChildCtor, modelDefFn)` / `extendViewModel(...)`
+
+在继承父级全部 Action 与 Binder 的基础上扩展或覆盖属性，支持传入子类构造函数：
+
+```ts
+class NamedVariableModel extends VariableVM.Model {
+  name?: string;
+}
+
+export class NamedVariableVM extends VariableVM.narrow({ name: "default" }).extend(
+  NamedVariableModel,
+  (helper) => ({
+    name: helper.attribute<{
+      <TMeta extends { name: string }, const Name extends string>(
+        this: AR.This<TMeta>,
+        name: Name,
+      ): AR.DoneRewriteMeta<{ name: Name }>;
+    }>((model, [name]) => {
+      model.name = name;
+    }),
+  }),
+) {}
+```
+
+### `.bind(...args)`
+
+预先绑定 Model 构造参数 `CtorArgs`，返回一个无需再传构造参数的新 ViewModel（`IReboundViewModel<This, []>`），非常适合直接传给 `helper.attribute` 作为子 Binder：
+
+```ts
+const RootVM = defineViewModel(RootBuilder, (helper) => ({
+  summon: helper.attribute<{
+    (): AR.With<EntityVM, { varNames: never }>;
+  }>(
+    (_, __, named) => {
+      const summon = EntityVM.parse(named, "summon");
+      registered.push(summon);
+    },
+    EntityVM.bind("summon"), // 作为 binder 自动调用 EntityVM.parse(named, "summon")
+  ),
+}));
+```
+
+### `.narrow(newMeta)`
+
+纯类型操作（运行时直接返回 `this`），用于将初始 Meta 收窄为更具体的子类型，且不会破坏构造参数绑定：
+
+```ts
+class StatusVM extends EntityVM.narrow({ type: "status" }) {}
+```
+
+## 在 Model 构造器中访问 View：`getCurrentView()`
+
+在调用 `new this.#Ctor(...args)` 之前，运行时会通过 `runWithCurrentView(view, ...)` 压入当前同步构造上下文。Model 可以直接在构造函数或字段初始化中读取所属 `View` 与当前阶段 `phase`：
 
 ```ts
 import {
+  getCurrentContext,
   getCurrentModelContext,
   getCurrentView,
 } from "@gi-tcg/gts-runtime";
@@ -64,192 +113,17 @@ import {
 class CharacterBuilder {
   readonly view = getCurrentView();
 
-  constructor(characterId?: number) {
-    const context = getCurrentModelContext();
-    // context?.view  === this.view
-    // context?.phase === "binder" | "action"
+  constructor() {
+    const ctx = getCurrentModelContext();
+    // ctx?.view === this.view
+    // ctx?.phase === "binder" | "action"
+    const phase = getCurrentContext(); // "binder" | "action" | null
   }
 }
 ```
 
-- `getCurrentView()` 返回当前 ViewModel 正在解析的 `View`；不在同步 `parse()` 调用中时返回 `null`
-- `getCurrentModelContext()` 同时返回 `view` 和当前的 `phase`
-- 同一个 `define` 的 binder、action 两趟解析会得到同一个 View 实例，只有 `phase` 不同
-- 嵌套 ViewModel 会得到对应的稳定子 View；嵌套解析结束后，当前 View 会恢复为父 View
+关键特性：
 
-该上下文是同步调用栈的一部分。不要在延迟回调中调用 getter；如果之后仍需要 View，应当在构造期间保存返回的 View 实例。
-
-## 完整示例：CharacterViewModel
-
-参考 `genius-invokation` 的 `core/gts/vm_impl/character.ts`：
-
-```ts
-import { defineViewModel } from "@gi-tcg/gts-runtime";
-
-class CharacterBuilder {
-  id: CharacterHandle = null!;
-  since: string = "";
-  tags: Tag[] = [];
-  health: number = 0;
-  energy: number = 0;
-  skills: CharacterSkillHandle[] = [];
-
-  getEntry(): CharacterEntry {
-    return {
-      type: "character",
-      id: this.id,
-      tags: this.tags,
-      health: this.health,
-      energy: this.energy,
-      skills: this.skills,
-    };
-  }
-}
-
-export class CharacterVM extends defineViewModel(
-  CharacterBuilder,
-  (helper) => ({
-    id: helper.attribute<{
-      (id: number): AR.Done;
-      required(): true;
-      as(): CharacterHandle;
-    }>(
-      (model, [id]: [number]) => {
-        model.id = id as CharacterHandle;
-      },
-      (_, [id]) => id as CharacterHandle,
-    ),
-    since: helper.simpleAttribute()(function (version: string) {
-      this.since = version;
-    }),
-    tags: helper.simpleAttribute()(function (...tags: Tag[]) {
-      this.tags.push(...tags);
-    }),
-    health: helper.simpleAttribute()(function (value: number) {
-      this.health = value;
-    }),
-    energy: helper.simpleAttribute()(function (value: number) {
-      this.energy = value;
-    }),
-    skills: helper.simpleAttribute()(function (...handles: CharacterSkillHandle[]) {
-      this.skills.push(...handles);
-    }),
-  }),
-  {} as { varNames: never },
-) {}
-```
-
-## 属性定义的两种方式
-
-### `helper.attribute<T>(action, binder?)`
-
-完全控制 action 和 binder：
-
-```ts
-helper.attribute<{
-  (id: number): AR.Done;       // 类型签名（位置参数类型 + 返回值类型）
-  required(): true;             // 标记为必需属性
-  as(): CharacterHandle;        // binder 的返回类型
-}>(
-  // action: 如何操作 Model
-  (model, [id]) => { model.id = id as CharacterHandle; },
-  // binder: 如何提取绑定值（as Name 时使用）
-  (_, [id]) => id as CharacterHandle,
-)
-```
-
-**Action 签名：**
-
-```ts
-type AttributeAction<ModelT> = (
-  model: ModelT,
-  positionals: unknown[],
-  namedView: View<...> | null,
-) => unknown;
-```
-
-- `model` — Model 实例（`this` 不是 Model，需要显式传参）
-- `positionals` — 位置参数数组（如 `id 1201` → `[1201]`）
-- `namedView` — 如果此属性有嵌套块（如 `on enter { ... }`），则为嵌套的属性视图；否则为 `null`
-
-**Binder 签名：**
-
-```ts
-type AttributeBinder<ModelT> = (
-  model: ModelT,
-  positionals: unknown[],
-  namedView: View<...> | null,
-) => unknown;
-```
-
-Binder 的返回值会在 `as Name` 导出时被收集。
-
-### `helper.simpleAttribute(options?)`
-
-更简洁的定义方式——直接在 `this` 上操作 Model：
-
-```ts
-helper.simpleAttribute(options?)(
-  actionWithThis,    // this = ModelT
-  binderWithThis?,   // this = ModelT
-)
-```
-
-**示例：**
-
-```ts
-helper.simpleAttribute()(function(value: number) {
-  this.health = value;
-});
-```
-
-**选项：**
-
-```ts
-helper.simpleAttribute({ required: true, uniqueKey: "myKey" })
-```
-
-- **`required`** — 标记为必需属性（未填写时触发类型错误）
-- **`uniqueKey`** — 确保此属性在一个实体中只能出现一次
-
-## `AR` 返回类型
-
-`AttributeReturn` (alias `AR`) 命名空间定义了属性的返回类型标注：
-
-```ts
-AR.Done;                   // 无嵌套块，不修改 meta
-AR.This<TMeta>;            // 访问当前 meta 类型
-AR.EnableIf<Cond, T>;      // 条件类型
-AR.With<VMI, TMeta>;        // 属性打开一个嵌套 VM 块
-AR.DoneRewriteMeta<NewMeta>;      // 属性重写 meta
-AR.WithRewriteMeta<NewMeta, VMI>; // 打开嵌套 VM + 重写 meta
-```
-
-这些类型在 `TypeScript Interop` 中用于为 IDE 提供精确的类型信息，不影响运行时逻辑。
-
-## Root ViewModel — 根调度
-
-根 ViewModel (`vm_impl/index.ts`) 通过属性名 dispatch 到子 ViewModel：
-
-```ts
-const RootVM = defineViewModel(RootBuilder, (helper) => ({
-  character: helper.attribute<{
-    (): AR.With<CharacterVM>;
-  }>(
-    (_, __, view) => CharacterVM.parse(view),
-  ),
-  skill: helper.attribute<{
-    (): AR.With<CharacterSkillVM>;
-  }>(
-    (_, __, view) => CharacterSkillVM.parse(view),
-  ),
-  status: helper.attribute<{
-    (): AR.With<StatusVM>;
-  }>(
-    (_, __, view) => EntityVM("status").parse(view),
-  ),
-  // ... 其他实体类型
-}));
-```
-
-> **完整的 ViewModel 实现参考**见 `genius-invokation/packages/core/src/gts/vm_impl/` 下的各文件。尤其是 `index.ts`（RootVM）、`character.ts`（角色）和 `entity.ts`（实体）是最完整的参考实现。
+- **两趟身份一致**：同一个 `define` 在 `binder` 趟与 `action` 趟构造 Model 时，`getCurrentView()` 返回的是**同一个 `View` 对象**。
+- **嵌套隔离**：嵌套子 ViewModel 的 `parse()` 会切换到子 `View`，并在 `finally` 中自动恢复父 `View`。
+- **同步作用域**：仅在同步构造期间有效；如需在后续异步回调中使用，请在构造函数内保存到实例字段。

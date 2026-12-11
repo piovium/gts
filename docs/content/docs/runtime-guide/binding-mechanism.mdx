@@ -1,191 +1,72 @@
 ---
-title: Binding 机制
+title: Binding 导出机制
+description: 理解 as 导出语法、createBinding 与 BindingContext 的运行时收集过程
 ---
 
-Binding 机制是 `as Name` 语法的运行时支撑。它使得 GTS 定义中的实体可以被导出为变量，在同一个 `.gts` 文件或其他文件中引用。
+Binding 机制支撑了 GTS 的 `as Name` 声明式导出语法，使开发者能够在同一个 `define` 语句内部直接导出变量或 `export const` 句柄，供当前文件或其他模块导入使用。
 
-## `as Name` 语法回顾
+## 源码到编译产物的映射
 
 ```gts
 define character {
-  id 1201 as Barbara;  // Barbara 绑定到 1201
+  id 1201 as Barbara;
 }
 
-define status {
-  id 106 as Frozen;    // Frozen 绑定到 106
+define skill {
+  id 12011 as private WhisperOfWater;
 }
 ```
 
-编译后：
+编译器会将其转换为「先收集绑定，再执行定义」的标准 ES Module 代码：
 
 ```js
-const __gts_bindings_0 = createBinding(__gts_rootVm, __gts_node_0);
+const __gts_bindings_0 = __gts_createBinding(__gts_rootVm, __gts_node_0);
 export const Barbara = __gts_bindings_0[0];
-createDefine(__gts_rootVm, __gts_node_0);
 
-const __gts_bindings_1 = createBinding(__gts_rootVm, __gts_node_1);
-export const Frozen = __gts_bindings_1[0];
-createDefine(__gts_rootVm, __gts_node_1);
+const __gts_bindings_1 = __gts_createBinding(__gts_rootVm, __gts_node_1);
+const WhisperOfWater = __gts_bindings_1[0];
+
+__gts_createDefine(__gts_rootVm, __gts_node_0);
+__gts_createDefine(__gts_rootVm, __gts_node_1);
 ```
 
-## `createBinding` 的实现
+注意编译产物还会**将所有绑定声明提升（hoist）至同模块 `createDefine` 调用之前**，以确保后续定义之间的交叉引用在运行前就已完成赋值绑定。
+
+## 访问修饰符
+
+| 语法 | 节点 `binding` 值 | 生成代码 |
+|---|---|---|
+| `as Name` / `as public Name` | `"public"` | `export const Name = __gts_bindings_i[k];` |
+| `as private Name` | `"private"` | `const Name = __gts_bindings_i[k];` |
+| `as protected Name` | — | 编译期抛出 `GtsTranspilerError` |
+
+## `createBinding` 与 `BindingContext`
 
 ```ts
-function createBinding(
-  rootVM: ViewModel<any, any>,
+export function createBinding(
+  rootVM: IViewModel<any, any, any>,
   node: SingleAttributeNode,
 ): unknown[] {
   const bindingCtx = new BindingContext();
-  runInViewModelExecution({ phase: "binder", bindingContext: bindingCtx }, () => {
-    rootVM.parse(getViewForNode(node, "root"));
-  });
+  runInViewModelExecution(
+    { phase: "binder", bindingContext: bindingCtx },
+    () => {
+      rootVM.parse(getViewForNode(node, "root"));
+    },
+  );
   return bindingCtx.getBindings();
 }
 ```
 
-关键元素：
+在 `ViewModelRuntime.parse()` 内部：
 
-1. **`BindingContext`** — 收集绑定值的容器
-2. **执行上下文** — 保存当前 phase 和 `BindingContext`，不修改 View
-3. **全局 View registry** — 为同一个 node 的 root/named 角色返回稳定的 View 实例
-4. **`rootVM.parse(view)`** — 解析过程中，每个有 binding 标记的属性将其 binder 返回值写入 `bindingCtx`
-5. **`bindingCtx.getBindings()`** — 返回按顺序收集的所有绑定值
+1. 检查当前处于 `phase === "binder"`，从 `#registeredBinders` 取出对应属性的 binder 函数（若未注册则退化为 `() => {}`）。
+2. 执行 `const value = fn(model, positionals, getViewForNode(attrNode, "named"))`。
+3. 若该 `attrNode.binding` 存在（为 `"public"` 或 `"private"`）且当前存在 `execution.bindingContext`，则调用 `bindingContext.addBinding(value)`。
 
-## `BindingContext` 的工作原理
+## 单个 `define` 中的多个绑定与嵌套绑定
 
-```ts
-class BindingContext {
-  private bindings: unknown[] = [];
+一个 `define` 语句可以在多个属性（甚至嵌套子 ViewModel 的属性）上书写 `as Name`。由于整个深度优先遍历过程中共享同一个 `execution.bindingContext`，所有绑定结果会严格按照源码中 `as` 出现的先后顺序进入 `bindings` 数组，并按索引 `[0]`、`[1]` 精确解构赋值。
 
-  collect(value: unknown): void {
-    this.bindings.push(value);
-  }
-
-  getBindings(): unknown[] {
-    return this.bindings;
-  }
-}
-```
-
-在 `ViewModel.parse()` 中，遍历属性时：如果执行上下文处于 binder phase 且属性的 `binding` 字段非空，则调用 Binder 并将结果放入上下文：
-
-```ts
-// ViewModel.parse() 核心逻辑（简化）
-for (const attrNode of view["~node"].attributes) {
-  const registered = this.registry.get(attrNode.name);
-
-  if (execution.phase === "binder") {
-    // 使用 Binder —— 收集绑定值
-    const result = registered.binder(model, attrNode.positionals(), ...);
-    if (attrNode.binding) execution.bindingCtx.collect(result);
-  } else {
-    // 使用 Action —— 执行业务逻辑
-    registered.action(model, attrNode.positionals(), ...);
-  }
-}
-```
-
-## 访问修饰符
-
-```gts
-id 1201 as Barbara;           // public (默认)
-id 1201 as public Barbara;    // 显式 public
-id 1201 as private Barbara;   // 不导出
-id 1201 as protected Barbara; // 语法错误
-```
-
-在属性节点中：
-
-```ts
-binding: "public" | "private" | "protected";
-```
-
-transpiler 根据修饰符生成不同的导出代码：
-
-```js
-// binding: "public" (或默认)
-export const Barbara = __gts_bindings_0[0];
-
-// binding: "private"
-const Barbara = __gts_bindings_0[0];
-// 不 export —— 仅文件内部可用
-```
-
-## `createDefine` vs `createBinding` 的区别
-
-| 方面 | `createDefine` | `createBinding` |
-|---|---|---|
-| 使用 Action | 是 | 否 |
-| 使用 Binder | 否 | 是 |
-| 返回绑定值 | 无 | `unknown[]` |
-| BindingContext | 不创建 | 创建并放入执行上下文 |
-| 用途 | 注册实体到 Registry | 导出 Handle 供引用 |
-
-**两者都使用同一个 View 实例调用 ViewModel 的 `parse()`**——区别仅在执行 phase 和 `BindingContext`。这确保：
-
-- `createDefine` 的 action phase 负责执行业务逻辑
-- 绑定值只在需要时被提取
-- Model 构造器可以通过 `getCurrentView()` 在两趟解析中识别同一个逻辑定义
-
-## 单个 define 中的多个 Binding
-
-一个 `define` 可以有多个 `as Name` 导出。所有绑定按在属性中的出现顺序收集：
-
-```gts
-define entity {
-  id 100 as PrimaryExport;     // binding[0]
-  otherProp as SecondaryExport; // binding[1]
-}
-```
-
-编译后：
-
-```js
-const __gts_bindings = createBinding(__gts_rootVm, __gts_node);
-export const PrimaryExport = __gts_bindings[0];
-export const SecondaryExport = __gts_bindings[1];
-```
-
-## 嵌套 Binding
-
-嵌套块中的 `as Name` 由子 VM 的 parser 处理。父 VM 的 action 决定是否以及如何将嵌套的绑定值冒泡：
-
-```gts
-define character {
-  id 1201 as Barbara;     // 顶层 binding
-  skills Skill1 {
-    id 12011 as Skill1;   // 嵌套 binding
-  }
-}
-```
-
-嵌套绑定通常不暴露到顶层，因为它们的绑定上下文在嵌套 View 内部管理。
-
-## 排障：绑定值为 undefined
-
-常见原因：
-
-1. **Binder 未定义** — 属性没有注册 binder，但使用了 `as Name` → 运行时无错误，但绑定值为 `undefined`
-2. **属性顺序** — bindings 按出现顺序收集，确保索引访问正确
-3. **`createDefine` 中使用了 Binder** — 不会出错（binder 不被调用），但绑定值不可获取
-
-## 实际使用场景
-
-在 `genius-invokation` 中，绑定机制被广泛使用：
-
-- 角色 ID 导出为 `CharacterHandle`，供卡牌 `talent` 引用
-- 技能 ID 导出为 `SkillHandle`，供角色的 `skills` 列表引用
-- 状态/召唤物/卡牌 ID 导出为各自 Handle 类型，供其他定义引用
-
-```gts
-// 引用链
-define status { id 114072 as ChakraDesiderataStatus; }
-//          ↓
-define skill { on battleBegin { :characterStatus(ChakraDesiderataStatus); } }
-//          ↓
-define character { skills ChakraDesiderata; }
-//          ↓
-define card { talent RaidenShogun { ... } }
-```
-
-> **完整的 binding 机制实现**见 `gi-tcg/gts-runtime` 的 `createBinding` 函数和 `ViewModel.parse()` 方法的具体实现。
+> [!WARNING]
+> **常见问题排查**：如果某个 `as Name` 运行时求值为 `undefined`，请检查对应属性是否在 `helper.attribute` / `helper.simpleAttribute` 中注册了第二个参数 `binder`（或者在父属性中把子 ViewModel 作为 `binder` 传入，如 `EntityVM.bind("summon")`）。

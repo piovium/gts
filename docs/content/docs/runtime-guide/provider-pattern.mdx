@@ -1,120 +1,77 @@
 ---
 title: Provider 模式
+description: 设计并发布自定义的 GamingTS 领域 Provider 包
 ---
 
-Provider 是连接 GTS 语言和特定游戏领域的桥梁。它定义了一组 ViewModel，决定了 `.gts` 文件中可以使用的 `define` 类型和属性。
+**Provider** 是连接 GTS 通用语言工具链与具体业务/游戏领域的桥梁。通过将领域 ViewModel 封装为独立 Provider 包，卡牌作者只需要书写声明式的 `.gts` 文件，而无需关心底层引擎实现细节。
 
-## Provider 包的结构
+## 标准包目录结构
+
+可以参考仓库内自带的 `examples/provider/`（以及七圣召唤引擎 `@gi-tcg/core/gts`）：
 
 ```
 my-provider/
 ├── src/
-│   ├── vm.ts                    # 导出 root ViewModel
-│   ├── runtime.ts               # re-export @gi-tcg/gts-runtime
-│   ├── vm_impl/                 # ViewModel 实现
-│   │   ├── index.ts             # RootViewModel
+│   ├── vm.ts            # default 导出 RootVM（供 <provider>/vm 导入）
+│   ├── runtime.ts       # 透出 createDefine / createBinding 等运行时 API
+│   ├── vm_impl/         # 按实体类型拆分的 ViewModel 实现
+│   │   ├── index.ts     # RootVM
 │   │   ├── character.ts
 │   │   ├── skill.ts
-│   │   ├── ...
-│   │   └── variables.ts
-│   └── index.ts                 # 可选：类型导出
-├── package.json
-└── tsconfig.json
+│   │   └── ...
+│   └── index.ts         # 导出枚举、Query ($)、公共类型等
+└── package.json
 ```
 
-### `vm.ts` — Root ViewModel
+## 导出约定（`package.json` `exports`）
 
-```ts
-import { RootViewModel } from "./vm_impl/index";
+`gts-transpiler` 默认会生成两条关键导入语句：
 
-export default RootViewModel;
+```js
+import { createDefine as __gts_createDefine, createBinding as __gts_createBinding } from "<runtimeImportSource>";
+import __gts_rootVm from "<providerImportSource>/vm";
 ```
 
-导出根 ViewModel 作为 default export。transpiler 生成的代码将从此模块导入：`import __gts_rootVm from "<provider>/vm"`。
-
-### `runtime.ts` — Runtime re-export
-
-```ts
-export { createDefine, createBinding } from "@gi-tcg/gts-runtime";
-```
-
-Provider 需要向外暴露 runtime 函数，以便 transpiler 生成的代码使用。当用户在 `package.json` 中设置 `runtimeImportSource` 指向 Provider 自身时，所有 GTS 文件将从此模块导入 createDefine/createBinding。
-
-## Provider 配置
-
-Provider 通过用户项目的 `package.json` 配置：
+因此 Provider 的 `package.json` 通常需要配置 `./vm` 与 `./runtime`（或把 runtime 聚合导出到 `./gts` 下）：
 
 ```json
 {
-  "gamingTs": {
-    "providerImportSource": "@gi-tcg/core/gts",
-    "runtimeImportSource": "@gi-tcg/core/gts"
+  "name": "@example/provider",
+  "exports": {
+    ".": "./index.ts",
+    "./vm": "./vm.ts",
+    "./runtime": "./runtime.ts"
   }
 }
 ```
 
-- **`providerImportSource`** — 从此路径导入 `./vm` 获取 root ViewModel
-- **`runtimeImportSource`** — 从此路径导入 runtime 函数
-
-在 `genius-invokation` 中，两者都指向 `@gi-tcg/core/gts`，因为该包的 `runtime.ts` 和 `vm.ts` 在同一路径下。
-
-## genius-invokation 的 Provider 实现
-
-### Root ViewModel 的实现
+### `vm.ts`
 
 ```ts
-// packages/core/src/gts/vm_impl/index.ts
-
-const RootVM = defineViewModel(RootBuilder, (helper) => ({
-  character: helper.attribute(/* ... */),
-  skill: helper.attribute(/* ... */),
-  status: helper.attribute(/* ... */),
-  combatStatus: helper.attribute(/* ... */),
-  summon: helper.attribute(/* ... */),
-  card: helper.attribute(/* ... */),
-  attachment: helper.attribute(/* ... */),
-  extension: helper.attribute(/* ... */),
-}));
-
+import RootVM from "./vm_impl/index";
 export default RootVM;
 ```
 
-### Provider 的导出层
+### `runtime.ts`
 
 ```ts
-// packages/core/src/gts/runtime.ts
-export { createDefine, createBinding } from "@gi-tcg/gts-runtime";
-
-// packages/core/src/gts/vm.ts
-export { default } from "./vm_impl/index";
+export * from "@gi-tcg/gts-runtime";
 ```
 
-### 在 data 中使用
+在消费方项目的 `package.json` 中，只需配置一次 `gamingTs` 即可：
 
-```ts
-// packages/data/src/begin.ts
-import { createDefine } from "@gi-tcg/core/gts";
-import __gts_rootVm from "@gi-tcg/core/gts/vm";
-// 初始化 Registry，设置全局定义上下文
+```json
+{
+  "gamingTs": {
+    "providerImportSource": "@example/provider",
+    "runtimeImportSource": "@example/provider/runtime"
+  }
+}
 ```
 
-## 自定义 Provider 的设计建议
+## 设计最佳实践
 
-1. **Model 层与游戏数据分离** — Model 类仅累积数据，`getEntry()` 产出最终格式
-2. **ViewModel 按实体类型拆分** — 每个实体类型一个文件，通过 RootVM dispatch
-3. **惰性 positionals** — 确保 action/binder 中的参数在使用时才求值
-4. **Meta 追踪需要类型安全** — 正确使用 `AR.DoneRewriteMeta` 等返回类型
-5. **Runtime re-export** — Provider 应该 re-export runtime 函数，减少用户配置负担
-
-## Provider 的类型导出
-
-Provider 通常还需要导出类型定义，供 `.gts` 文件中使用：
-
-```ts
-// packages/core/src/gts/index.ts
-export type { CharacterHandle, SkillHandle, CardHandle, ... } from "./types";
-export { DamageType, DiceType, ... } from "./enums";
-export { $ } from "./query";
-```
-
-这些不是 runtime 的一部分，但它们构成了 `.gts` 文件的完整 TypeScript 环境。
+1. **用 `export class X extends defineViewModel(...) {}`**：确保生成的 `.d.ts` 类型声明简洁且可读性高。
+2. **善用 `defineSimpleViewModel` 与 `defineActionViewModel`**：纯选项配置块交给 JSON Schema 驱动，纯动作块交给 ActionViewModel，减少重复样板代码。
+3. **分离 Model 与数据产物**：Model 仅作增量 Builder，最终由 `getEntry()` 输出纯数据对象。
+4. **严格使用 `AR` 与 `mergeMeta`**：让 IDE 用户在编写 `:getVariable(...)`、`:e`、必填属性时获得零延迟的静态反馈。

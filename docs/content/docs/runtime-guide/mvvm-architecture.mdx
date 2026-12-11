@@ -1,45 +1,40 @@
 ---
 title: MVVM 架构
+description: 深入理解 Model、View、ViewModel 三要素以及 binder/action 双阶段执行机制
 ---
 
-GTS 运行时采用 **Model-View-ViewModel (MVVM)** 模式来处理 `define` 语句。这一架构将 transpiler 的输出（View）与游戏的业务逻辑（Model）解耦。
+GTS 运行时采用 **Model-View-ViewModel (MVVM)** 模式解析 `define` 语句。这种分层使编译器生成的静态描述（View）与游戏引擎的数据建造逻辑（Model）彻底解耦。
+
+```interactive
+{ "widget": "mvvm-flow", "title": "交互式演示：MVVM 双阶段执行与 View 复用" }
+```
 
 ## 三要素
 
-### Model — 数据累积器
+### 1. Model — 数据建造器
 
-Model 是一个普通的 TypeScript 类，它累积属性解析过程中的数据：
+Model 是普通的 TypeScript 类，负责在属性解析过程中逐步累积状态（Builder 模式）：
 
 ```ts
 class CharacterBuilder {
-  id: number = 0;
-  version: string = "";
+  id = 0;
+  version = "";
   tags: Tag[] = [];
-  health: number = 0;
-  energy: number = 0;
+  health = 0;
+  energy = 0;
   skills: CharacterSkillHandle[] = [];
-
-  getEntry(): CharacterEntry {
-    return { ... };
-  }
 }
 ```
 
-每个 `define character { ... }` 语句会创建一个新的 `CharacterBuilder` 实例。属性值通过 action 逐个赋值，最后通过 `getEntry()` 产出最终的游戏数据定义。
+每次执行 `ViewModel.parse(view)` 时都会创建一个全新的 Model 实例，并按源码中的属性顺序依次执行对应 Action。
 
-### View — 属性节点树
+### 2. View — 属性节点树
 
-View 是 transpiler 编译后的属性数据结构，它在运行时被传入 ViewModel：
+编译器会将 `define` 语句转换为 `SingleAttributeNode` 树，并在运行时通过 `getViewForNode(node, kind)` 包装为 `View` 实例：
 
 ```ts
-// GTS 源码
-define character {
-  id 1201 as Barbara;
-  health 10;
-}
-
-// 编译后（简化）
-const __gts_node = {
+// 编译后生成的节点对象（简化）
+const __gts_node_0 = {
   name: "character",
   positionals: () => [],
   named: {
@@ -51,97 +46,48 @@ const __gts_node = {
 };
 ```
 
-每个属性节点包含：
-- `name` — 属性名
-- `positionals` — 位置参数（惰性求值）
-- `named` — 嵌套的属性节点（如果此属性自身是一个块）
-- `binding` — 如果使用了 `as Name`，标记为 `"public"` / `"private"` 等
+> [!NOTE]
+> 运行时内部维护了一个全局 `WeakMap<SingleAttributeNode, { root?: View; named?: View }>` 注册表。同一 `define` 节点在 `createBinding`（binder 趟）和 `createDefine`（action 趟）中会拿到**完全相同的 `View` 实例引用**。
 
-### ViewModel — 属性注册表
+### 3. ViewModel — 属性注册表与调度器
 
-ViewModel 是一个注册表，将属性名映射到：
-
-1. **Action** — 操作 Model 的函数（设置属性值）
-2. **Binder** — 提取绑定值的函数（`as Name` 导出的值）
+ViewModel 通过 `defineViewModel(Ctor, modelDefFn, initMeta?)` 创建，负责将属性名映射到 **Action** 和 **Binder**，并通过 `helper.attribute` / `helper.simpleAttribute` 提供类型签名：
 
 ```ts
-const CharacterVM = defineViewModel(CharacterBuilder, (helper) => ({
-  id: helper.attribute({
-    action: (model, pos) => { model.id = pos[0]; },
-    binder: (model, [id]) => id as CharacterHandle,
+import { defineViewModel, type AR } from "@gi-tcg/gts-runtime";
+
+const CharacterVM = defineViewModel(
+  CharacterBuilder,
+  (helper) => ({
+    id: helper.attribute<{
+      (id: number): AR.Done;
+      required(): true;
+      as(): CharacterHandle;
+    }>(
+      (model, [id]) => {
+        model.id = id;
+      },
+      (_, [id]) => id as CharacterHandle,
+    ),
+    health: helper.simpleAttribute({ uniqueKey: "health" })(
+      function (value: number) {
+        this.health = value;
+      },
+    ),
   }),
-  health: helper.simpleAttribute({
-    action: function(value: number) { this.health = value; }
-  }),
-}));
+);
 ```
 
-## 执行流程
+## 双阶段执行流程
 
-```
-createDefine(rootVM, node)
-  │
-  ▼
-rootVM.parse(view)
-  │
-  ├─ 创建 RootModel 实例
-  ├─ 遍历 view.attributes
-  │   ├─ 对每个 attribute:
-  │   │   ├─ 查找注册的 action
-  │   │   ├─ 调用 action(model, positionals, namedView)
-  │   │   │   ├─ 如果 action 包含嵌套 VM:
-  │   │   │   │   └─ childVM.parse(namedView) → childModel
-  │   │   │   └─ 更新 model 属性
-  │   │   └─ 如果 binding 存在 → 收集绑定值
-  │   └─ 继续下一个属性
-  └─ 返回 model
-```
+每个包含 `as Name` 导出的 `define` 语句在编译后都会先调用 `createBinding`，再调用 `createDefine`：
 
-## ViewModel 的 `parse()` 方法
-
-```ts
-parse(view: View): ModelT {
-  return runWithCurrentView(view, () => {
-    const model = new this.Ctor();
-
-    for (const attrNode of view["~node"].attributes) {
-      const registered = this.registry.get(attrNode.name);
-      const handler = execution.phase === "binder"
-        ? registered.binder
-        : registered.action;
-      if (!handler) throw new Error(`Unknown attribute: ${attrNode.name}`);
-
-      const result = handler(
-        model,
-        attrNode.positionals(),
-        getViewForNode(attrNode, "named")
-      );
-
-      if (execution.bindingContext && attrNode.binding) {
-        execution.bindingContext.collect(result);
-      }
-    }
-
-    return model;
-  });
-}
-```
-
-Runtime 使用一个全局 `WeakMap`，按 attribute node 缓存 root/named 两种 View。binder 和 action 两趟解析复用这些 View；phase 与绑定收集器则保存在单趟执行上下文中。
-
-## 在 genius-invokation 中的实际结构
-
-`packages/core/src/gts/vm_impl/` 下根据实体类型拆分了多个 ViewModel 文件：
-
-| 文件 | 用途 |
-|---|---|
-| `index.ts` | Root ViewModel — dispatch `define` 的根属性名到子 VM |
-| `character.ts` | `CharacterViewModel` — 处理角色定义 |
-| `skill.ts` | `InitiativeSkillViewModel` / `TriggeredSkillViewModel` — 处理主动/被动技能 |
-| `card.ts` | `CardViewModel` — 处理卡牌定义 |
-| `entity.ts` | `EntityViewModel("status"|"combatStatus"|"summon")` — 处理实体 |
-| `attachment.ts` | `AttachmentViewModel` — 处理卡牌附属 |
-| `extension.ts` | `ExtensionViewModel` — 处理扩展定义 |
-| `technique.ts` | `TechniqueViewModel` — 处理特技定义 |
-| `entity_auxilary.ts` | 小型 VM：NightsoulVM、GlobalUsageVM、PrepareVM、FoodVM 等 |
-| `variables.ts` | VariablesVM、UsageVM — 处理变量和使用次数 |
+1. **Binder 阶段（`createBinding(rootVM, node)`）**
+   - `runInViewModelExecution({ phase: "binder", bindingContext }, ...)`
+   - 遍历属性树；遇到带有 `binding` 标记（`"public"` / `"private"`）的节点时，将对应 `binder` 的返回值收入 `BindingContext`。
+   - 返回有序数组 `unknown[]`，供 `export const Barbara = __gts_bindings_0[0]` 解构导出。
+   - **重要**：Binder 阶段中若某属性未注册 binder，会静默跳过（no-op），不会抛出异常。
+2. **Action 阶段（`createDefine(rootVM, node)`）**
+   - `runInViewModelExecution({ phase: "action" }, ...)`
+   - 再次遍历同一棵 View 树，执行所有属性的 `action`（例如校验并注册实体到游戏 Registry）。
+   - 若遇到未注册 `action` 的属性名，运行时立即抛出 `Error: No action registered for attribute "..." on model "..."`。

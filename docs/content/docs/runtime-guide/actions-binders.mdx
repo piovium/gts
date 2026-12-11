@@ -1,151 +1,97 @@
 ---
 title: Action 与 Binder
+description: 掌握 helper.attribute 与 helper.simpleAttribute 的参数模型、惰性位置参数与三种 Binder 形式
 ---
 
-Action 和 Binder 是 ViewModel 中每个属性的两个核心处理函数。理解它们的区别和协同工作是实现自定义 Provider 的关键。
+ViewModel 中的每个属性由两部分组成：**Action**（在 `createDefine` 时修改 Model 状态）和可选的 **Binder**（在 `createBinding` 时提取 `as Name` 的导出值）。
 
 ## Action vs Binder
 
-| | Action | Binder |
+| 维度 | Action | Binder |
 |---|---|---|
-| **触发场景** | 仅 `createDefine` 中调用 | 仅 `createBinding` 中调用 |
-| **目的** | 修改 Model 的状态 | 提取 `as Name` 的导出值 |
-| **返回值的处理** | 一般忽略（除嵌套 VM 情况） | 被 `BindingContext` 收集 |
-| **`this` 绑定** | `simpleAttribute` 中绑定到 Model，`attribute` 中为 `undefined` | 同左 |
+| 执行阶段 | `phase === "action"`（`createDefine`） | `phase === "binder"`（`createBinding`） |
+| 核心职责 | 修改 Model、递归调用子 VM、注册实体 | 计算并返回 `as Name` 要导出的句柄/对象 |
+| 缺失时行为 | **抛出运行时 Error** | 静默忽略（不收集或返回 `undefined`） |
+| `simpleAttribute` 中 `this` | 绑定为 `ModelT` 实例 | 绑定为 `ModelT` 实例 |
 
-## 实际例子：`id` 属性的 Action 和 Binder
+## `helper.attribute<T>(action, binder?)`
 
-Ref: `core/gts/vm_impl/character.ts`
+提供最完整的控制能力，泛型参数 `T` 声明编辑器补全与校验看到的函数签名、必填标志、`uniqueKey`、`as` 返回类型以及 `mergeMeta`：
 
 ```ts
 id: helper.attribute<{
   (id: number): AR.Done;
+  required(): true;
+  uniqueKey(): "id";
+  as<TMeta extends BuilderMeta>(
+    this: AR.This<TMeta>,
+  ): CharacterHandle<TMeta["varNames"]>;
 }>(
-  // Action — 设置 Model 的 id
-  (model, [id]: [number]) => {
-    model.id = id as CharacterHandle;
+  (model, [id]) => {
+    model.id = id;
   },
-  // Binder — 返回 id 值，供 as 导出
-  (_, [id]) => id as CharacterHandle,
+  (_, [id]) => id as CharacterHandle<any>,
 )
 ```
 
-当 transpiler 生成此属性的节点并有 `as` 子句：
-
-```
-id 1201 as Barbara
-```
-
-运行时行为：
-1. **Action** — `model.id = 1201`（在 `createDefine` 的 action phase 中执行）
-2. **Binder** — 返回 `1201`，被绑定上下文收集为 `Barbara`
-
-## Action 的参数
-
-### Positionals — 惰性求值
-
-位置参数通过 `() => [...]` 惰性包裹。这是因为参数可能引用尚未定义的其他实体：
+### 完整回调函数签名
 
 ```ts
-skills WhisperOfWater, ShiningMiracle
-// positionals: () => [WhisperOfWater, ShiningMiracle]
+type AttributeAction<Model, T extends AttributeDefinition> = (
+  model: Model,
+  positional: OverloadedParameters<T>,
+  named: View<...>,
+) => void;
+
+type AttributeBinder<Model, T extends AttributeDefinition> = (
+  model: Model,
+  positional: OverloadedParameters<T>,
+  named: View<...>,
+) => T["as"] extends () => infer U ? U : void;
 ```
 
-惰性求值确保在使用时这些变量已经被初始化。
+- `model` — 当前 Model 实例
+- `positional` — 已求值的位置参数数组（运行时在调用用户函数前执行 `positionals()`）
+- `named` — 当前属性子节点对应的嵌套 `View`（若源码无 `{ ... }` 块，其内部 `attributes` 为空数组 `[]`）
 
-### NamedView — 嵌套块
+> [!NOTE]
+> `positionals` 在生成代码里是 `() => [...]` 箭头函数，实现了**惰性求值**。这样在 `skills WhisperOfWater;` 中引用的变量即使处于文件靠后位置，也能等到 `parse()` 遍历求值时再读取。
 
-如果属性有嵌套块（`{ ... }`），`namedView` 包含嵌套的属性树：
+### 传递子 ViewModel 作为 Binder
 
-```gts
-talent RaidenShogun {
-  on enter { ... }
-}
-```
+除了传入函数，如果属性没有自定义 `as()` 且嵌套块交由某个零参（或 `.bind(...)` 后零参）子 ViewModel 解析，可以直接将该子 ViewModel 作为第二个参数传入：
 
 ```ts
-// action 中：
-(model, [handle], namedView) => {
-  // namedView 包含 { name: null, attributes: [on节点...] }
-  TalentSkillVM.parse(namedView);
-}
-```
-
-## Binder 的三种形式
-
-### 1. 函数 Binder
-
-```ts
-(_, [id]) => id as CharacterHandle
-```
-
-最直接的形式——返回绑定值。
-
-### 2. ViewModel Binder
-
-如果属性打开了嵌套 ViewModel，可以直接将 child VM 作为 binder：
-
-```ts
-helper.attribute<{ (): AR.With<typeof SkillVM> }>(
-  (_, __, view) => SkillVM.parse(view),
-  SkillVM,  // binder 是一个 ViewModel
-);
-```
-
-当做 binder 使用时，`SkillVM.parse(namedView)` 的返回值会被收集为绑定值。
-
-### 3. 无 Binder
-
-```ts
-helper.simpleAttribute()(function(tag: string) {
-  this.tags.push(tag);
-});
-// 没有 binder —— 此属性不支持 as 导出
-```
-
-## `simpleAttribute` 的工作原理
-
-```ts
-const since = helper.simpleAttribute()(
-  function (version: string) {
-    // this 绑定到 Model 实例
-    this.since = version;
-  }
-);
-```
-
-`simpleAttribute` 内部包装了 action 函数：
-1. 解构 positionals
-2. 将 `this` 绑定到 Model
-3. 调用用户的 action 函数
-
-可选地，`simpleAttribute` 也可以提供 binder：
-
-```ts
-helper.simpleAttribute()(
-  function(value: number) { this.health = value; },
-  function() { return this.health; }, // binder
-);
-```
-
-## Action 中处理嵌套 VM
-
-当一个属性的嵌套块需要由子 ViewModel 处理时：
-
-```ts
-character: helper.attribute<{(): AR.With<typeof CharacterVM>}>(
-  (_, __, view) => {
-    // view 是嵌套的属性节点
-    return CharacterVM.parse(view);
-  }
+summon: helper.attribute<{
+  (): AR.With<EntityVM, { varNames: never }>;
+}>(
+  (_, __, named) => {
+    const summon = EntityVM.parse(named, "summon");
+    registered.push(summon);
+  },
+  EntityVM.bind("summon"),
 )
 ```
 
-`AR.With<VM>` 返回类型告诉类型系统此属性会打开子 VM，用于 IDE 的代码补全和类型检查。
+当处于 binder 阶段时，运行时会检测到 `isViewModel(binder)`，并自动执行 `binder.parse(named)`，把嵌套块内产生的 `as` 绑定继续向外收集。
 
-## 安全性和错误处理
+## `helper.simpleAttribute(options?)(action, binder?)`
 
-- 未知属性名 → 运行时错误
-- `required()` 标记的属性未提供 → 类型检查时错误（Volar）
-- 重复的 `uniqueKey` → 类型检查时错误
-- Binder 在非 `createBinding` 上下文中 → 不执行（无副作用）
+适合不需要嵌套块（`AR.Done`）的常规属性：
+
+```ts
+health: helper.simpleAttribute({
+  required: true,
+  uniqueKey: "health",
+})(function (value: number) {
+  this.health = value;
+}),
+```
+
+- **选项 `options`**：
+  - `required?: true` — 缺失该属性时在 IDE 与 `gtsc` 中报错
+  - `uniqueKey?: string` — 共享相同 `uniqueKey` 的属性在同一代码块内不可重复使用（例如 `since` 与 `until` 共用 `"version"`）
+- 传入的 `action` / `binder` 函数的 `this` 自动绑定为 `ModelT`，形参直接展开为位置参数 `...args`。
+
+> [!TIP]
+> 若属性需要在 `simpleAttribute` 中带 `as` 绑定返回值，只需同时传入第二个函数 `(this, ...args) => value`，类型会自动附加 `as(): U`。

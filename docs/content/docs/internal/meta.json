@@ -1,10 +1,12 @@
 {
-  "title": "Internal Dev Notes",
-  "root": true,
+  "title": "工具链与架构",
+  "description": "深入剖析 GamingTS Monorepo 架构、形式语法、Transpiler、Runtime 与 Volar 语言服务",
+  "icon": "cpu",
   "pages": [
     "index",
     "architecture",
     "gts-syntax",
+    "transpiler",
     "runtime",
     "language-tooling",
     "build-plugins",

@@ -1,64 +1,94 @@
 ---
 title: 高级模式
+description: 跨文件复用状态、准备技能、嵌套块传参及大型卡牌的组织技巧
 ---
 
-本章介绍一些高级但常用的 GTS 编程模式，包括代码片段复用、实体变形、卡牌置入等。
+随着角色和卡牌机制日益复杂，合理利用 GTS 的模块化能力与声明式组合模式可以显著减少重复代码。
 
-## 代码片段 (`defineSnippet` / `:callSnippet`)
+## 1. 提取公共共享状态
 
-当多个事件处理中有重复逻辑时，使用 `defineSnippet` 定义可复用的代码片段：
+将高频复用的状态（如「冻结」「超载」「饱腹」）放在独立的 `commons.gts` 中，通过 `as Name` 导出后供多个角色与卡牌导入：
+
+```gts
+// commons.gts
+define status {
+  id 106 as Frozen;
+  oneDuration;
+  tags disableSkill;
+  on increaseDamaged {
+    when :( [DamageType.Pyro, DamageType.Physical].includes(:e.type) );
+    :e.increaseDamage(2);
+    :dispose();
+  }
+}
+```
+
+在其他 `.gts` 文件中直接按 ESM 方式导入：
+
+```gts
+import { Frozen } from "./commons.gts";
+
+define skill {
+  id 19991 as IcePrison;
+  skillType elemental;
+  cost DiceType.Cryo, 3;
+  :characterStatus(Frozen, $.opp.active);
+}
+```
+
+## 2. 私有辅助函数与复杂数值计算
+
+由于 `.gts` 是 TypeScript 的超集，你可以将复杂的伤害计算、目标筛选或上限查询抽离为本地或导出的 TypeScript 辅助函数，并在 `define` 属性表达式或直接函数体中调用：
+
+```gts
+const getScaledLimit = (base: number, bonus?: number) => {
+  return {
+    value: base + (bonus ?? 0),
+  };
+};
+
+define summon {
+  id 112011 as MelodyLoop;
+  usage 2 {
+    append {
+      limit getScaledLimit(5, 1)?.value;
+      value 1;
+    };
+  };
+}
+```
+
+## 3. 字符串键名属性（Quoted Attribute Name）
+
+在极少数需要避开保留字或使用动态风格键名时，GTS 语法支持使用字符串字面量作为属性名：
 
 ```gts
 define summon {
-  id 205 as Thundercloud;
-  hint DamageType.Electro, 2;
-  defineSnippet giveOppRandomCardConductive, :{
-    if (:oppPlayer.hands.length === 0) {
-      return;
-    }
-    const targetHand = :random(:oppPlayer.hands);
-    :attach(Conductive, targetHand);
+  id 112011 as MelodyLoop;
+  usage 2 {
+    "visible";
   };
-  on endPhase {
-    usage 1 { append };
-    :damage(DamageType.Electro, 2);
-  }
-  on enter {
-    :callSnippet.giveOppRandomCardConductive();
-  }
-  on gainUsage {
-    when :( :e.entity.id === :self.id );
-    :callSnippet.giveOppRandomCardConductive();
-  }
 }
 ```
 
-- **`defineSnippet <名称>, :{ <函数体> }`** — 定义命名片段
-- **`:callSnippet.<名称>()`** — 调用片段
+> [!WARNING]
+> 以波浪号 `~` 开头的属性名（如 `"~action"`）为编译器与运行时内部保留名称；在源代码中显式书写以 `~` 开头的字符串属性名会触发语法错误。
 
-片段可以访问当前事件处理器中的所有上下文变量（`:e`、`:self`、`:player` 等）。
+## 4. `as private` 控制作用域
 
-## 直接函数内的 TypeScript 逻辑
-
-技能体和卡牌效果中可以直接使用完整的 TypeScript 语法（条件、循环、箭头函数等）：
+如果某个 `define skill` 或 `define status` 仅被同一文件内的 `define character` 引用，建议添加 `private` 修饰符，避免污染模块导出空间：
 
 ```gts
-define card {
-  id 333030 as RouletteSpecial;
-  costSame 4;
-  food;
-  const target = e.targets[0];
-  const effects = [
-    () => :heal(2, target),
-    () => :increaseMaxHealth(1, target),
-    () => :characterStatus(BattlePlan, target),
-    () => :characterStatus(SharpenTheBlade, target),
-  ];
-  for (let i = 0; i < 4; i++) {
-    const effect = :random(effects);
-    effect();
-  }
+define skill {
+  id 12011 as private WhisperOfWater;
+  skillType normal;
+  cost DiceType.Hydro, 1;
+  cost DiceType.Void, 2;
+  :damage(DamageType.Physical, 2);
+}
+
+define character {
+  id 1201 as Barbara;
+  skills WhisperOfWater;
 }
 ```
-
-> **更多高级特性**（如 `replaceDescription`、`createEntity`、`moveEntity`、`absorbDice`、`abortPreview`、`defineSnippet` 在卡牌上等）请参考 Provider 的 ViewModel 定义代码和 [genius-invokation 的数据文档](https://github.com/piovium/genius-invokation/tree/main/docs/development/data)。

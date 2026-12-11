@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="zh-CN" suppressHydrationWarning>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="description"
+      content="GamingTS (GTS) 官方文档与交互式演练场 — 为七圣召唤打造的声明式 TypeScript DSL 工具链。"
+    />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <title>GamingTS 文档</title>
+    <script>
+      (() => {
+        try {
+          const saved = localStorage.getItem("gts-docs-theme") || "system";
+          const prefersDark = window.matchMedia(
+            "(prefers-color-scheme: dark)",
+          ).matches;
+          const resolved =
+            saved === "dark" || (saved === "system" && prefersDark)
+              ? "dark"
+              : "light";
+          document.documentElement.dataset.theme = resolved;
+          document.documentElement.style.colorScheme = resolved;
+        } catch {}
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

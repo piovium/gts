@@ -1,51 +1,47 @@
 ---
 title: 概述
+description: 了解 @gi-tcg/gts-runtime 的 MVVM 执行模型与完整导出 API
 ---
 
-GTS 的运行时系统 (`@gi-tcg/gts-runtime`) 是 `define` 语句的执行引擎。它提供 **MVVM (Model-View-ViewModel)** 架构，将 transpiled 的 GTS 代码在运行时解析为具体的数据定义。
+`@gi-tcg/gts-runtime` 是 GTS `define` 语句的运行时执行引擎。它通过一套轻量的 **MVVM（Model-View-ViewModel）** 架构，将编译器生成的声明式属性树（View）解析为特定游戏领域的数据模型（Model）。
 
-## 运行时系统的角色
-
-在 GTS 的完整流程中，运行时系统处于执行末端：
+## 在工具链中的位置
 
 ```
-.gts 源码 → transpiler → .js 代码（调用 runtime API）
-                                    ↓
-                           runtime 系统执行
-                                    ↓
-                           Provider ViewModel
-                                    ↓
-                           游戏数据定义（card data）
+.gts 源码 ──► @gi-tcg/gts-transpiler ──► 标准 .js（调用 createBinding / createDefine）
+                                                │
+                                                ▼
+                                     @gi-tcg/gts-runtime
+                                                │
+                                                ▼
+                                     Provider ViewModel & Model
+                                                │
+                                                ▼
+                                     领域数据（Character / Skill / Card）
 ```
 
-## 本文档范围
+## `@gi-tcg/gts-runtime` 核心 API 索引
 
-本文档面向**运行时开发者**——即需要实现 Provider 或扩展 GTS 自定义领域的开发者。内容包括：
+| 导出符号 | 类别 | 用途 |
+|---|---|---|
+| `defineViewModel` | ViewModel 工厂 | 绑定 Model 构造器、属性定义与初始 Meta |
+| `extendViewModel` | ViewModel 扩展 | 基于已有 ViewModel 扩展子 Model 与属性（等价于 `.extend()`） |
+| `defineSimpleViewModel` | 声明式 Schema VM | 根据 Standard JSON Schema（如 ArkType/Zod）自动生成 ViewModel |
+| `defineActionViewModel` / `ActionModel` | 动作专用 VM | 创建仅含必填 `"~action"` 的极简 ViewModel |
+| `createDefine` / `createBinding` | 执行入口 | 由 transpiler 生成代码调用，分别触发 action 趟与 binder 趟 |
+| `getCurrentView` / `getCurrentModelContext` / `getCurrentContext` | 构造上下文 | 在 Model 构造函数中安全读取当前 `View` 与 `phase` |
+| `AR` / `AttributeReturn` | 类型命名空间 | `AR.Done`、`AR.With`、`AR.This`、`AR.DoneRewriteMeta` 等类型辅助 |
+| `View` / `SingleAttributeNode` / `NamedAttributesNode` | 节点类型 | 编译器生成的属性树节点与视图容器类型 |
 
-- MVVM 架构的核心概念
-- ViewModel 的实现方法
-- Action 与 Binder 机制
-- Meta 类型重写
-- Transpilation 输出格式
-- Provider 包设计模式
-- 自定义属性定义
-- 嵌套 ViewModel 委托
-- Binding 导出机制
+## 阅读路线
 
-## 关键概念
+1. [MVVM 架构](/docs/runtime-guide/mvvm-architecture) — 理解 Model / View / ViewModel 与双阶段执行（内含交互式单步器）
+2. [ViewModel 实现](/docs/runtime-guide/view-model) — `defineViewModel`、`.bind()`、`.narrow()` 与 `getCurrentView()`
+3. [简化与动作 ViewModel](/docs/runtime-guide/simple-and-action-vm) — `defineSimpleViewModel` 与 `defineActionViewModel`
+4. [Action 与 Binder](/docs/runtime-guide/actions-binders) — 位置参数惰性求值、三种 Binder 形态与 `simpleAttribute`
+5. [Meta 类型重写与 mergeMeta](/docs/runtime-guide/meta-rewriting) — 编译期状态追踪与子块 Meta 回传合并
+6. [嵌套 ViewModel](/docs/runtime-guide/nested-view-models) 与 [Binding 导出机制](/docs/runtime-guide/binding-mechanism)
+7. [Transpilation 输出](/docs/runtime-guide/transpilation-output) 与 [Provider 模式](/docs/runtime-guide/provider-pattern)
 
-| 概念 | 说明 |
-|---|---|
-| **Model** | 纯数据类，在解析过程中累积属性数据，最终调用 `getEntry()` 产出游戏数据 |
-| **View** | 属性节点树（AST-like），由 transpiler 生成，包含属性名、位置参数和嵌套块 |
-| **ViewModel** | 属性注册表，将属性名映射到 Action（操作 Model）和 Binder（导出值） |
-| **Provider** | 包含自定义 ViewModel 的独立包，定义游戏领域的属性和类型 |
-| **createDefine** | 执行 define 语句的副作用（注册实体） |
-| **createBinding** | 执行 define 语句并返回 `as Name` 的绑定值 |
-
-## 先决知识
-
-阅读本文档前，建议先了解：
-- [GTS 语言语法](/docs/gts-syntax)
-- [transpiler 的基本工作流程](/docs/transpiler)
-- TypeScript 泛型和条件类型
+> [!TIP]
+> 阅读本指南前，建议先了解 [GTS 形式语法规范](/docs/internal/gts-syntax) 与 [Transpiler 内部原理](/docs/internal/transpiler)。

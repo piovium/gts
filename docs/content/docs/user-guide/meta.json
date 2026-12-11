@@ -1,6 +1,7 @@
 {
   "title": "用户指南",
-  "root": true,
+  "description": "使用 GamingTS DSL 编写七圣召唤角色、技能、卡牌、实体与事件逻辑",
+  "icon": "book-open",
   "pages": [
     "index",
     "getting-started",

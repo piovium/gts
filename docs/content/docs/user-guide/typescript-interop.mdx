@@ -1,104 +1,90 @@
 ---
 title: TypeScript 互操作
+description: 理解 .gts 文件中的模块导入导出、erasableSyntaxOnly 约束与位置表达式语法规则
 ---
 
-`.gts` 文件是 TypeScript 的超集——你可以自由地混合标准 TypeScript 代码和 GTS 的 `define` 语句。
+`.gts` 文件是 TypeScript 的超集——你可以在同一文件中自由混写标准 ESM 导入导出、类型注解、函数/类声明以及 `define` 语句。
 
-## import 和 export
-
-在 `.gts` 文件中可以使用标准 ES Module 语法：
-
-```gts
-import { DamageType, DiceType, $ } from "@gi-tcg/core/builder";
-import { BattlePlan, Satiated } from "../../commons.gts";
-
-export const helperFunction = (x: number) => x * 2;
-
-define character {
-  id 1201 as Barbara;
-  // ...
-}
+```interactive
+{ "widget": "live-transpile", "preset": "ts-interop", "title": "实时体验：TypeScript 与 GTS 混写编译" }
 ```
 
-**跨 `.gts` 文件导入**：`as Name` 导出的 Handle 可以被其他 `.gts` 或 `.ts` 文件正常 import：
+## 模块导入与导出
+
+### 标准 ESM 语法
+
+```gts
+import { DamageType, DiceType } from "./enums";
+import { MelodyLoop } from "./commons.gts";
+
+export const calcBonus = (stacks: number): number => Math.min(stacks, 3);
+```
+
+### 跨 `.gts` 文件导入导出 Handle
+
+通过 `as Name` 导出的实体绑定可以直接被其他 `.gts` 或 `.ts` 文件导入；在 VS Code 与 `gtsc` 中会保留完整类型推导（包括 `Meta` 携带的 `varNames` 等信息）：
 
 ```gts
 // a.gts
 define summon {
   id 114071 as EyeOfStormyJudgment;
-  // ...
+  usage 3;
 }
 
 // b.gts
 import { EyeOfStormyJudgment } from "./a.gts";
-:summon(EyeOfStormyJudgment);
+// 可直接用于 :summon(EyeOfStormyJudgment)
 ```
 
-## 类型标注
+- `as Name` / `as public Name` — 编译为 `export const Name = ...`
+- `as private Name` — 编译为局部 `const Name = ...`，不导出
+- `as protected Name` — 暂不支持，编译期会抛出 `GtsTranspilerError`
 
-在事件处理器和快捷函数中，你可以使用 TypeScript 类型标注：
+## 类型擦除限制（`erasableSyntaxOnly`）
+
+GTS 运行时编译器（`transpile`）会在 `gtsToTs` 转换之后执行 TypeScript 类型擦除（`eraseTs`）并直接输出可执行 JavaScript。因此，**`.gts` 文件中只支持可完全擦除的 TypeScript 语法**（与 TypeScript 官方 `erasableSyntaxOnly` 规则一致）。
+
+以下特性在 `.gts` 中**不被支持**：
+
+- **`enum` 声明** — 请改用 `as const` 对象或联合类型
+- **包含运行时代码的 `namespace`** — 仅含类型声明的 `namespace Foo { export type Bar = number; }` 可以使用，包含 `const`/`function` 的运行时命名空间不允许
+- **构造函数参数属性修饰符** — 如 `constructor(private id: number)` 请改写为显式属性赋值
+- **CommonJS 风格的 `import =` 与 `export =`**
+- **尖括号类型断言 `<T>expr`** — 请统一使用 `expr as T`
 
 ```gts
-on useSkill {
-  const card = :e.skillCaller.cast<"character">();
-  // card 现在被类型收窄为 character
-}
+// ✓ 允许
+export type ElementTag = "hydro" | "pyro";
+const x = value as number;
+
+// ✗ 不允许（无法无损擦除）
+// enum ElementEnum { Hydro, Pyro }
+// const y = <number>value;
 ```
 
-`.gts` 文件中的 TypeScript 类型经过正常的类型检查和自动补全。
+## 位置参数的解析规则
 
-## erasableSyntaxOnly 限制
+在 `define` 块的属性行中，位于属性名后、分号 `;` 或块 `{` 之前的部分属于**位置参数列表（PositionalAttributeList）**，遵守以下三条关键规则：
 
-GTS 的 transpiler 使用 TypeScript 的 erasable syntax 模式——只有可以"擦除"的 TypeScript 语法被支持。以下 TypeScript 特性**在 `.gts` 中不可用**：
+1. **小写或下划线开头的标识符自动转为字符串**
 
-- **`enum`** — 枚举不被支持。使用 `const` 对象或联合类型代替
-- **带运行时代码的 `namespace`** — 仅类型声明（`namespace Foo { type Bar = ... }`）OK，但运行时代码不 OK
-- **构造函数参数属性修饰符**（如 `class C { constructor(private prop: number) {} }`）
-- **`import =` 和 `export =`**（CommonJS 风格）
-- **`<T> v` 风格的类型断言** — 使用 `v as T` 代替
+   匹配正则 `/^[a-z_]/` 的裸标识符会被自动转化为字符串字面量；其余标识符（如大写开头的变量 `WhisperOfWater`）保持变量引用：
 
-```gts
-// OK
-const x = foo as SomeType;
-type MyType = "a" | "b";
-// NOT OK
-enum MyEnum { A, B }
-namespace MyNs { const x = 1; }
-```
+   ```gts
+   tags hydro, catalyst, _internal;
+   // 编译为: positionals: () => ["hydro", "catalyst", "_internal"]
 
-详见 [TypeScript erasableSyntaxOnly 文档](https://www.typescriptlang.org/tsconfig/#erasableSyntaxOnly)。
+   skills WhisperOfWater;
+   // 编译为: positionals: () => [WhisperOfWater]
+   ```
 
-## GTS 特有的导入
+2. **对象字面量与箭头函数必须用圆括号 `(...)` 包裹**
 
-transpiler 会自动插入以下运行时导入（由 `package.json` 中的 `gamingTs` 配置决定具体路径）：
+   解析器禁止位置参数直接以 `{` 开头（否则 `{` 会被识别为嵌套属性块）。传递对象字面量或箭头函数时请包裹一层圆括号，例如 `({ limit: 3 })` 或 `((x) => x + 1)`。
 
-```ts
-// 自动生成（无需手动写）
-import { createDefine, createBinding } from "@gi-tcg/core/gts";
-import __gts_rootVm from "@gi-tcg/core/gts/vm";
-```
+3. **使用 `:` 快捷函数传递回调**
 
-你不需要手动导入这些——它们由 transpiler 自动处理。
+   除了标准箭头函数，你也可以用 `:( expr )`、`:{ stmts }` 以及带返回类型标注的 `:<boolean>( expr )` 编写快捷函数，内部使用 `:prop` 访问上下文成员。
 
-## 表达式和引用
-
-在 `define` 语句中：
-
-- **小写开头的标识符**在 positional 位置自动转为字符串字面量：
-
-  ```gts
-  tags hydro, catalyst, mondstadt;
-  // 等价于 tags("hydro", "catalyst", "mondstadt");
-  ```
-
-- **大写开头的标识符**作为变量引用保留：
-
-  ```gts
-  skills Origin, TranscendenceBalefulOmen;
-  // 等价于 skills(Origin, TranscendenceBalefulOmen)
-  ```
-
-- 其他表达式（如 `DiceType.Hydro`、`$` 查询宏）正常求值。
-
-
-> **TypeScript 互操作的限制和边界情况**请参考 [GTS Syntax Reference](/docs/gts-syntax) 和 Provider 的 ViewModel 类型定义。
+> [!NOTE]
+> 关于完整的 BNF 形式语法与 AST 转换细节，请参阅 [GTS 形式语法规范](/docs/internal/gts-syntax)。

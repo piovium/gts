@@ -1,0 +1,43 @@
+---
+title: 工具链概览
+description: GamingTS 编译器双管道架构全景：从 Acorn 扩展解析到运行时 JavaScript 与 Volar 虚拟类型生成
+---
+
+GamingTS（GTS）通过一套双管道架构同时满足**零运行时冗余的高性能构建**与**全量 TypeScript 静态类型检查与 IDE 智能体验**。
+
+```interactive
+{ "widget": "pipeline-explorer", "title": "交互式编译器双管道浏览器" }
+```
+
+## 核心处理管线
+
+无论是打包构建还是编辑器语言服务，`.gts` 源码都从同一个 Acorn 扩展解析器起步：
+
+1. **词法与语法解析（Acorn + TS + GTS 插件）**：`parse()` 用于严格编译，`parseLoose()` 叠加 `loosePlugin` 与 `recordCallLParenPlugin` 用于 IDE 容错与 Prettier 格式化。
+2. **Runtime 编译管道（`transpile()`）**：执行 `gtsToTs` → `eraseTs` → `esrap` 打印，输出带 Source Map v3 的标准 ESM JavaScript。
+3. **IDE / Volar 管道（`transpileForVolar()`）**：执行 `gtsToTypingsWalker` → `applyReplacements` → `espolar` 打印，输出携带原生 Volar `CodeMapping[]` 的虚拟 TypeScript 代码。
+
+## 文档导航
+
+| 文档 | 核心内容 |
+|---|---|
+| [Monorepo 架构](/docs/internal/architecture) | 全仓 10 个核心包的定位、版本 `0.8.0`、依赖拓扑与 `tsdown` 构建方式 |
+| [GTS 形式语法规范](/docs/internal/gts-syntax) | 与 `gts_plugin.ts` 完全同步的 BNF 产生式、语法边界与 `erasableSyntaxOnly` |
+| [Transpiler 内部原理](/docs/internal/transpiler) | 解析器插件、AST 节点类型、AST 转换器、类型擦除与双打印器架构 |
+| [Runtime 内部实现](/docs/internal/runtime) | `ViewModelRuntime`、全局 `WeakMap` View 注册表、`getCurrentView` 上下文栈与 Schema VM |
+| [语言工具链与 IDE 支持](/docs/internal/language-tooling) | `GtsVirtualCode`、`gtsToTypingsWalker`、LSP 服务、元素装饰器与 VS Code 扩展 |
+| [构建插件、CLI 与格式化](/docs/internal/build-plugins) | `@gi-tcg/unplugin-gts` 9 个子入口、`@gi-tcg/gtsc` 与 `@gi-tcg/prettier-plugin-gts` |
+| [配置解析规范](/docs/internal/configuration) | 三级优先级合并、`DEFAULT_GTS_CONFIG` 与同步/异步路径无关解析器 |
+
+## 贡献者快速开始
+
+```bash
+# 安装依赖（必须使用 pnpm）
+pnpm install
+
+# 按依赖拓扑构建全部工作区包
+pnpm build
+
+# 运行全仓 Vitest 测试
+pnpm vitest --run
+```

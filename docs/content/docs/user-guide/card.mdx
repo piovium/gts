@@ -1,8 +1,9 @@
 ---
 title: 卡牌定义
+description: 使用 define card 定义装备牌、支援牌、事件牌、天赋牌、料理与秘传
 ---
 
-卡牌 (card) 是玩家从手牌中打出的游戏实体。GTS 支持天赋牌、武器、圣遗物、事件牌、支援牌、料理牌和特技牌等多种卡牌类型。
+`define card` 用于定义对局中玩家手牌与牌库里的各种行动牌，包括**装备牌**、**支援牌**、**事件牌**、**天赋牌**、**料理**与**秘传（Arcane Legend）**。
 
 ## 基本结构
 
@@ -10,193 +11,121 @@ title: 卡牌定义
 define card {
   id <数字ID> as <导出名>;
   since "<版本号>";
+  tags <标签1>, <标签2>, ...;
   cost <骰子类型>, <数量>;
-  // 卡牌类型与效果
+  // 卡牌具体效果或事件监听
 }
 ```
 
-## 通用属性
+## 卡牌核心属性
 
-### `id`、`since`、`cost`
+### `id` 与 `tags`
 
-与角色和技能一致：
+```gts
+id 311101 as SacrificialSword;
+since "v3.3.0";
+tags weapon, sword;
+```
+
+常见标签分类：
+
+- **武器与圣遗物**：`weapon`、`sword`、`claymore`、`pole`、`catalyst`、`bow`、`artifact`
+- **支援牌**：`support`、`location`（场地）、`companion`（伙伴）、`item`（道具）
+- **事件牌**：`event`、`food`（料理）、`resonance`（元素共鸣）、`arcane`（秘传）
+- **天赋牌**：`talent`、`combatAction`（战斗行动）
+
+### `cost` — 打出费用
+
+```gts
+cost DiceType.Same, 3;      // 3 个相同元素骰
+cost DiceType.Void, 2;      // 2 个任意元素骰
+cost DiceType.Arcane, 1;    // 秘传标记（每局限用一次）
+```
+
+## 各类卡牌常见模式
+
+### 装备牌（武器 / 圣遗物）
+
+装备牌通常直接附着于角色并注册事件监听，结合 `usage` 限制每回合生效次数：
 
 ```gts
 define card {
-  id 333031 as LakkaberryPie;
-  since "v6.7.0";
-  cost DiceType.Aligned, 4;
-  // ...
-}
-```
-
-骰子费用类型：
-- `DiceType.Hydro` / `.Pyro` / `.Electro` 等 — 指定元素
-- `DiceType.Void` — 无色元素
-- `DiceType.Aligned` — 同色元素
-- `DiceType.Energy` — 充能
-
-### `filter` — 打出条件
-
-```gts
-filter :( :query($.my.character.def(FurinaPneuma)) );
-```
-
-限制此牌只有在满足某些条件时才可从手牌中打出。
-
-### `tags` — 卡牌标签
-
-```gts
-tags "food";
-```
-
-标记卡牌的类别标签，通常用于卡牌间的互相引用和检索。
-
-### `undiscoverable` — 不可被发现
-
-```gts
-undiscoverable;
-```
-
-标记此卡牌无法通过常规途径获得（如随机生成、发现等），只能通过特定机制获得。
-
-### `reserve` — 预留 ID
-
-```gts
-export const SkywardSword = card(133089)
-  .reserve();
-```
-
-在 Builder 风格中，`reserve()` 标记仅占用 ID 但不定义效果的卡牌（常用于骗骗花等特殊场景）。
-
-## 卡牌类型
-
-### 天赋牌 (`talent`)
-
-天赋牌是特定角色才能装备的装备牌，通常具有入场效果和技能效果增强：
-
-```gts
-define card {
-  id 214071 as WishesUnnumbered;
-  since "v3.7.0";
-  cost DiceType.Electro, 3;
-  cost DiceType.Energy, 2;
-  talent RaidenShogun {
-    on enter {
-      :useSkill(SecretArtMusouShinsetsu);
-    }
-  }
-}
-```
-
-`talent <角色Handle>` 后面的代码块为天赋效果。天赋牌的 `as` 导出名通常与角色 Handle 一起组成技能引用。
-
-天赋牌还支持多角色绑定：
-
-```gts
-talent [FurinaPneuma, FurinaOusia] {
-  on enter {
-    if (:self.master.definition.id === FurinaPneuma) {
-      :useSkill(SalonSolitairePneuma);
-    } else {
-      :useSkill(SalonSolitaireOusia);
-    }
+  id 311101 as SacrificialSword;
+  since "v3.3.0";
+  tags weapon, sword;
+  cost DiceType.Same, 3;
+  on increaseSkillDamage {
+    :e.increaseDamage(1);
   }
   on useSkill {
     when :( :e.isSkillType("elemental") );
-    :characterStatus(CenterOfAttention, "@master");
+    usage perRound, 1;
+    :gainDice(:self.master.element, 1);
   }
 }
 ```
 
-### 装备牌 (weapon/artifact)
+### 支援牌（场地 / 伙伴 / 道具）
 
-参考 Provider 代码 `core/gts/vm_impl/card.ts` 了解武器和圣遗物的具体属性定义。
-
-### 事件牌
-
-事件牌打出后执行效果，然后进入弃牌堆：
+支援牌进场后长期驻留在支援区，支持 `usage`、`variable` 以及 `enter` / `actionPhase` / `endPhase` / `playCard` 等事件：
 
 ```gts
 define card {
-  id 333031 as LakkaberryPie;
-  since "v6.7.0";
-  cost DiceType.Aligned, 4;
-  food;
-  :characterStatus(LakkaberryPieInEffect, :e.targets[0]);
-}
-```
-
-### 支援牌 (support)
-
-支援牌打出后留存在支援区，持续生效：
-
-```gts
-define card {
-  id 322001 as Paimon;
+  id 321001 as LiyueHarborWharf;
   since "v3.3.0";
-  costSame 3;
-  support "ally" {
-    on actionPhase {
-      usage 2;
-      :generateDice(DiceType.Omni, 2);
-    }
+  tags support, location;
+  cost DiceType.Same, 2;
+  usage 2;
+  on endPhase {
+    :draw(2);
+    :consumeUsage();
   }
 }
 ```
 
-在 `define` DSL 中，支援牌的效果直接写在 `define card` 块中即可。
+### 事件牌（直接打出）
 
-### 料理牌 (food)
+即时生效的事件牌在打出的瞬间执行直接函数体：
 
 ```gts
 define card {
-  id 333031 as LakkaberryPie;
-  since "v6.7.0";
-  cost DiceType.Aligned, 4;
+  id 332001 as Strategize;
+  since "v3.3.0";
+  tags event;
+  cost DiceType.Same, 1;
+  :draw(2);
+}
+```
+
+### 料理牌（`food`）
+
+料理牌为目标角色附加效果，同时遵循「饱腹」规则（每回合每个角色只能食用一次料理）：
+
+```gts
+define card {
+  id 333001 as SweetMadame;
+  since "v3.3.0";
+  tags event, food;
+  cost DiceType.Void, 0;
   food;
-  :characterStatus(LakkaberryPieInEffect, :e.targets[0]);
+  :heal(1, :target);
 }
 ```
 
-`food` 关键字自动附带目标选择（"选择我方一名角色"）和饱腹限制。可以使用 `food { injuredOnly; }` 等选项控制。
+### 天赋牌（`talent`）
 
-### 事件响应卡 (`on selfDiscard`)
-
-有些卡牌自身被舍弃时触发效果：
+天赋牌与特定角色绑定，打出后通常在当前角色身上执行对应技能或挂载专属状态：
 
 ```gts
 define card {
-  id 113154 as FlamestriderSoaringAscent;
-  cost DiceType.Void, 3;
-  on selfDiscard {
-    enablePileTriggering;
-    :damage(DamageType.Pyro, 1);
-  }
-}
-```
-
-## 完整示例
-
-```gts
-define card {
-  id 212111 as HearMeLetUsRaiseTheChaliceOfLove;
-  since "v4.7.0";
+  id 212011 as GloriousSeason;
+  since "v3.3.0";
+  tags talent, combatAction;
   cost DiceType.Hydro, 3;
-  talent [FurinaPneuma, FurinaOusia] {
-    on enter {
-      if (:self.master.definition.id === FurinaPneuma) {
-        :useSkill(SalonSolitairePneuma);
-      } else {
-        :useSkill(SalonSolitaireOusia);
-      }
-    }
-    on useSkill {
-      when :( :e.isSkillType("elemental") );
-      :characterStatus(CenterOfAttention, "@master");
-    }
-  }
+  talent Barbara;
+  :useSkill(WhisperOfWater);
 }
 ```
 
-> **卡牌相关的所有可用属性和选项**（武器类型、圣遗物类别、料理选项、支援牌类型等）请参考 Provider 的 ViewModel 定义代码：`core/gts/vm_impl/card.ts`。
+> [!TIP]
+> 关于纳塔角色使用的「特技」卡牌内嵌语法，请参阅 [特技与夜魂加持](/docs/user-guide/techniques)。

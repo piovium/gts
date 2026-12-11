@@ -1,16 +1,26 @@
 ---
 title: 概述
+description: GamingTS (GTS) 语言定位、核心特性与三种书写风格概览
 ---
 
-GamingTS (GTS) 是 TypeScript 的超集，为 **七圣召唤 (Genius Invokation TCG)** 模拟器提供声明式的卡牌数据定义 DSL。在 `.gts` 文件中，你可以同时使用标准 TypeScript 代码和 GTS 特有的 `define` 语句来定义角色、技能、卡牌、召唤物等游戏实体。
+GamingTS（简称 **GTS**）是 TypeScript 的超集，专为**七圣召唤**（Genius Invokation TCG）引擎提供声明式卡牌数据定义 DSL。在 `.gts` 文件中，你可以将标准 TypeScript 类型、模块化导入导出与 GTS 特有的 `define` 语句无缝结合，用来编写角色、技能、行动牌、状态、召唤物等游戏实体。
 
-## 两种书写风格
+```interactive
+{ "widget": "live-transpile", "preset": "barbara", "title": "实时编译体验：芭芭拉与歌声之环" }
+```
 
-GTS 支持两种等价的书写方式：
+## 为什么选择 GTS？
 
-### `define` 语句 DSL（推荐）
+- **声明式结构**：使用 `define` 块直观描述卡牌属性、嵌套状态与触发事件，减少样板代码。
+- **完整静态类型安全**：借助 Volar 语言服务和 `Meta` 类型重写机制，属性名、必填项、变量名和事件上下文均可在编辑器中实时校验与补全。
+- **可擦除的 TypeScript 互操作**：直接复用标准 ESM `import`/`export`、类型标注和工具函数，编译产物为纯净的 JavaScript。
+- **跨平台工具链**：支持 Vite、esbuild、Rollup、Rolldown、Webpack、Rspack、Bun、`gtsc` 类型检查、Prettier 格式化以及 VS Code 扩展。
 
-适合复杂卡牌——角色、多技能、嵌套状态、事件回调等：
+## 三种互补的书写风格
+
+### 1. `define` 语句 DSL（推荐）
+
+最适合编写角色、多技能组合、嵌套状态及事件回调等绝大多数卡牌数据：
 
 ```gts
 define character {
@@ -32,40 +42,35 @@ define skill {
 }
 ```
 
-### Fluent Builder API（兼容模式）
+### 2. Fluent Builder API（历史兼容）
 
-GTS 项目最早使用纯 TypeScript 的 Builder 链式调用风格定义卡牌。`define` DSL 是后续引入的更简洁的表达方式。
+GTS 最早采用纯 TypeScript 的链式调用风格定义卡牌。`define` DSL 是后续引入的更简洁的声明式表达。对于非常简单的存量 `.ts` 定义仍可保留 Builder 风格，新编写的复杂卡牌推荐统一使用 `define` DSL。更多 Builder 风格示例可参考 [genius-invokation 仓库 data 文档](https://github.com/piovium/genius-invokation/tree/main/docs/development/data)。
 
-**Builder 风格仅作为与传统 `.ts` 模式的历史兼容保留。** 对于简单卡牌，可以沿用此方式；对于复杂卡牌，推荐使用 `define` 语句。Builder 风格的具体用法请参考 [genius-invokation 仓库的 data 文档](https://github.com/piovium/genius-invokation/tree/main/docs/development/data)。
+### 3. Query Fluent API (`$`)
 
-### Query Fluent API
-
-在某些事件回调中，你需要查询场上实体——例如"我方出战角色"、"对方血量最低的角色"等。GTS 提供了 `$.` 开头的 **Query Fluent API** 来完成此类查询：
+在事件回调或条件判断中，经常需要动态检索场上实体（例如「我方出战角色」「对方受伤最重角色」）。GTS 通过 `$` 入口提供链式 **Query Fluent API**：
 
 ```gts
-:heal(1, $.my.character);
 // 治疗我方所有角色 1 点
+:heal(1, $.my.character);
 
-:damage(DamageType.Piercing, 1, $.macros.myMostInjured);
 // 对我方受伤最多的角色造成 1 点穿透伤害
+:damage(DamageType.Piercing, 1, $.macros.myMostInjured);
 
+// 查询我方场上是否存在指定召唤物
 :query($.my.summon.def(EyeOfStormyJudgment));
-// 查询我方场上是否存在 ID 为 EyeOfStormyJudgment 的召唤物
 ```
 
-关于 Query Fluent API 的完整文档，请参阅 [genius-invokation 仓库的 query 文档](https://github.com/piovium/genius-invokation/tree/main/docs/development/query)。
+> [!TIP]
+> 完整的查询构造器方法与宏列表，请参阅 [genius-invokation 仓库 query 文档](https://github.com/piovium/genius-invokation/tree/main/docs/development/query)。
 
-## 本文档范围
+## 本指南路线图
 
-本文档面向**卡牌作者**，介绍如何使用 `define` 语句 DSL 编写 `.gts` 文件。内容包括：
+1. [快速上手](/docs/user-guide/getting-started) — 安装工具链、配置 `package.json` 与构建插件，编写第一张角色和状态卡
+2. [角色定义](/docs/user-guide/character) / [技能定义](/docs/user-guide/skill) / [卡牌定义](/docs/user-guide/card) / [实体定义](/docs/user-guide/entity) — 各核心游戏实体的属性详解
+3. [事件系统](/docs/user-guide/events) 与 [快捷函数参考](/docs/user-guide/shortcut-functions) — 使用 `on` / `once` / `when` 与 `:method()` 编写游戏逻辑
+4. [变量与使用次数](/docs/user-guide/variables-usage)、[扩展系统](/docs/user-guide/extensions)、[特技与夜魂加持](/docs/user-guide/techniques) 与 [高级模式](/docs/user-guide/advanced)
+5. [TypeScript 互操作](/docs/user-guide/typescript-interop) — 模块导入导出、`erasableSyntaxOnly` 语法边界及标识符规则
 
-- 各类游戏实体的定义方法（角色、技能、卡牌、状态、召唤物等）
-- 事件系统与触发器
-- 常用的快捷函数（`:damage`、`:heal` 等）
-- 变量与使用次数
-- 扩展系统
-- 特技与夜魂
-- 高级模式
-- TypeScript 互操作
-
-> **提示：** 快捷函数和属性列表仅列出最常用和典型的。完整的属性参考见对应 Provider 的 ViewModel 定义代码（`core/gts/vm_impl/` 目录）。
+> [!NOTE]
+> 本指南列出的属性与快捷函数均为核心通用写法；完整且最新的卡牌域属性签名，以你所用 Provider（如 `@gi-tcg/core/gts` 中 `vm_impl/` 目录）的 ViewModel 类型定义为准。

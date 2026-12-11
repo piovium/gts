@@ -1,183 +1,112 @@
 ---
 title: 变量与使用次数
+description: 使用 variable 与 usage 追踪实体内部状态、次数上限及 Meta 类型检查
 ---
 
-实体可以拥有自定义变量 (`variable`) 来追踪状态，以及使用次数 (`usage`) 来限制事件触发次数。这两者是卡牌设计中控制效果次数和状态的核心机制。
+在编写复杂卡牌机制时，实体往往需要记录自定义计数器或限制每回合/每局的触发次数。GTS 提供 `variable` 和 `usage` 两个核心声明属性，并且通过编译器与运行时的 **Meta 类型重写**协作，在编辑器中提供变量名的精确类型安全检查。
 
-## 变量 (`variable`)
-
-### 定义变量
-
-```gts
-variable <变量名>, <初始值> { <选项> };
+```interactive
+{ "widget": "meta-flow", "title": "交互式追踪：variable / usage 如何驱动静态类型检查" }
 ```
 
-在实体的顶层定义变量：
+## `variable` — 自定义变量
+
+### 基本语法
 
 ```gts
-define status {
-  id 114072 as ChakraDesiderataStatus;
-  variable chakra, 0;
-  // ...
-}
+variable <变量名>, <初始值>;
 ```
 
-### 支持叠加的变量
-
-对于可叠加、有上限的变量，使用 `addVariableWithMax` 配合 `{ append }` 选项：
+或者带嵌套配置块：
 
 ```gts
-variable count, 0 { append Infinity };
-// append 选项使变量可以叠加，Infinity 为上限
+variable <变量名>, <初始值> {
+  visible;
+  append {
+    limit 3;
+    value 1;
+  };
+};
 ```
 
-### 读写变量
+常见选项（由 Provider 中的 `VariableVM` 定义）：
 
-在事件处理体内：
+- `visible` — 布尔开关属性，用于在客户端 UI 中展示变量数值
+- `append { limit <上限>; value <增量>; }` — 重复施加同名状态时叠加数值及上限
 
-```gts
-const currentVal = :getVariable("chakra");       // 读取
-:setVariable("chakra", 0);                        // 设置
-:addVariable("lake", 1);                          // 增减
-:addVariableWithMax("chakra", 1, 3);              // 增减（带上限）
-```
+### 在逻辑中读写变量
 
-### 示例：愿力计数器
+一旦在实体中声明了 `variable chakra, 0;`，`chakra` 就会自动并入当前上下文的 `TMeta["varNames"]` 联合类型中，随后即可安全地调用 `:getVariable`、`:setVariable` 或 `:addVariableWithMax`：
 
 ```gts
 define status {
   id 114072 as ChakraDesiderataStatus;
   variable chakra, 0;
   on useSkill {
-    when :( :e.isSkillType("burst") && :e.skill.caller.id !== :self.master.id );
-    listenTo samePlayer;
     :addVariableWithMax("chakra", 1, 3);
   }
   on increaseSkillDamage {
-    when :( :e.via.definition.id === SecretArtMusouShinsetsu );
-    const currentVal = :getVariable("chakra");
-    :e.increaseDamage(currentVal);
-    :setVariable("chakra", 0);
-  }
-}
-```
-
-## 使用次数 (`usage`)
-
-### 在事件中定义 `usage`
-
-`usage` 定义在 `on` 事件块内部，表示此事件处理器的可使用次数：
-
-```gts
-on endPhase {
-  usage 3;                    // 最多触发 3 次
-  :damage(DamageType.Electro, 1);
-}
-```
-
-### `usage` 选项
-
-```gts
-usage 2 { <选项> };
-```
-
-常用选项：
-
-| 选项 | 效果 |
-|---|---|
-| `append <最大值>` | 可叠加，最多到指定值。如 `append 4` 表示最多叠加到 4 次 |
-| `autoDecrease false` | 不自动减少次数（需手动调用 `:consumeUsage()`） |
-| `visible false` | 不在 UI 中显示使用次数 |
-| `name <名称>` | 给这个 usage 计数器命名（与同实体内其他 usage 区分） |
-
-### `usage perRound, N` — 每回合使用次数
-
-```gts
-usage perRound, 1;        // 每回合最多 1 次
-usage perRound, 1 { name usagePerRound1 };
-```
-
-每回合重置的使用次数限制。
-
-### 示例：可叠加的使用次数
-
-```gts
-define summon {
-  id 112111 as SalonMembers;
-  hint DamageType.Hydro, 1;
-  on endPhase {
-    usage 2 { append 4 };
-    if (:query($.my.character.var("health", ">=", 6))) {
-      :damage(DamageType.Piercing, 1, $.macros.myLeastInjured);
-      :damage(DamageType.Hydro, 1);
+    const count = :getVariable("chakra");
+    if (count > 0) {
+      :e.increaseDamage(count);
+      :setVariable("chakra", 0);
     }
   }
 }
 ```
 
-此召唤物初始可用 2 次，最多可叠加到 4 次。
+> [!TIP]
+> 如果你在 `:getVariable("...")` 中拼错了变量名，TypeScript 与 `gtsc` 会直接给出类型报错，提前拦截拼写 bug。
 
-### 手动消耗使用次数
+## `usage` — 使用次数限制
+
+### 实体级使用次数
+
+直接写在 `define summon` 或 `define status` 顶层，表示实体总计可用次数（默认为 `"usage"`）：
 
 ```gts
-on decreaseDamaged {
-  :e.decreaseHeal(deducted);
-  :consumeUsage(deducted);   // 手动消耗
+define summon {
+  id 112011 as MelodyLoop;
+  usage 2;
+  on endPhase {
+    :heal(1, $.my.character);
+    :consumeUsage();
+  }
 }
 ```
 
-当 `autoDecrease` 设为 `false` 时，需要在事件处理体中手动调用 `:consumeUsage()`。
+### 事件级使用次数（如每回合限次）
 
-### 示例：生命之契（手动消耗）
+写在 `on <事件>` 内部，用于限制监听器在每回合或整局中的最大触发次数：
 
 ```gts
-define status {
-  id 122 as BondOfLife;
-  tags bondOfLife;
-  on decreaseHealed {
-    when :( :e.healInfo.healKind !== "distribution" );
-    usage 1 {
-      append { limit: Infinity },
-      autoDecrease: false,
+on useSkill {
+  when :( :e.isSkillType("normal") );
+  usage perRound, 1;
+  :createHandCard(SeatsSacredAndSecular);
+}
+```
+
+### 命名 `usage` 与嵌套配置
+
+当同一个实体同时需要多个独立计数器时，可以通过 `usage` 的嵌套块指定 `name`（重命名底层变量名）与 `append` 规则：
+
+```gts
+define summon {
+  id 112011 as MelodyLoop;
+  usage 2 {
+    name not_a_usage;
+    append {
+      limit getLimit(5)?.value;
+      value 1;
     };
-    const deducted = Math.min(:getVariable("usage"), :e.expectedValue);
-    :e.decreaseHeal(deducted);
-    :consumeUsage(deducted);
+    "visible";
+  };
+  on endPhase {
+    const current = :getVariable("not_a_usage");
+    void current;
   }
 }
 ```
 
-## 多重使用次数管理
-
-同一个实体可以有多个带 `name` 的 `usage`：
-
-```gts
-define card {
-  id 322005 as ChefMao;
-  support "ally";
-  on playCard {
-    when :( :e.hasCardTag("food") );
-    usage perRound, 1;           // 一个计数器
-    :generateDice("randomElement", 1);
-  }
-  on playCard {
-    when :( :e.hasCardTag("food") );
-    usage 1 {
-      autoDispose false,
-      visible false,
-      name drawOnce;             // 另一个计数器，独立管理
-    };
-    :drawCards(1, { withTag: "food" });
-  }
-}
-```
-
-## 全局使用次数
-
-某些效果需要在整个出战方或角色之间共享使用次数，此时用 `globalUsage`：
-
-```gts
-globalUsage 2;
-```
-
-> 完整的 usage 选项和 globalUsage 机制请参考 `core/gts/vm_impl/variables.ts` 和 `core/gts/vm_impl/entity_auxilary.ts` 的 ViewModel 实现代码。
+这里不仅 `usage` 的子块重写了内部变量名为 `"not_a_usage"`，还借助运行时的 **`mergeMeta`** 机制将子块中的最终 Meta 回传合并到了外层实体的 `varNames` 中，因此后续 `on endPhase` 内部可以直接安全读取 `:getVariable("not_a_usage")`。

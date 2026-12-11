@@ -1,0 +1,88 @@
+---
+title: Monorepo 架构
+description: GamingTS 工作区组织结构、10 个核心包清单、依赖拓扑与构建发布体系
+---
+
+GamingTS 采用 **pnpm workspace**（`pnpm@11.5.2`，`node >= 26`）进行多包管理，所有包使用 **tsdown** 打包并在根 `pnpm build` 时按依赖拓扑顺序构建。
+
+```interactive
+{ "widget": "package-graph", "title": "交互式 Monorepo 10 包依赖拓扑浏览器" }
+```
+
+## 工作区目录结构
+
+`pnpm-workspace.yaml` 声明了三类工作区目录：
+
+- `packages/*` — 10 个核心工具链与编辑器包
+- `examples/*` — `local`（本地测试）、`provider`（示例领域 ViewModel）、`web`（Monaco + 浏览器 LSP 演示）
+- `docs` — 纯静态文档与交互式 Playground（`@gi-tcg/gts-docs`）
+
+```
+gts/
+├── packages/
+│   ├── transpiler/                          # 核心解析与双管道转换器
+│   ├── runtime/                             # MVVM 运行时库
+│   ├── language-plugin/                     # Volar LanguagePlugin 桥接层
+│   ├── language-server/                     # Node.js 与 Browser 双入口 LSP 服务
+│   ├── language-client-code/                # VS Code 元素图标与色彩装饰器
+│   ├── typescript-language-service-plugin/  # TSServer CJS 插件
+│   ├── tsc/                                 # gtsc 命令行类型检查器
+│   ├── unplugin/                            # 全平台构建插件（9 个入口）
+│   ├── prettier-plugin/                     # Prettier .gts 格式化插件
+│   └── vscode/                              # VS Code 扩展（gamingts-vscode）
+├── examples/
+│   ├── local/
+│   ├── provider/
+│   └── web/
+└── docs/
+```
+
+## 包清单（当前版本 `0.8.0`）
+
+| 目录 | npm 包名 | 版本 | 模块格式 | 目标环境 | 核心职责 |
+|---|---|---|---|---|---|
+| `transpiler` | `@gi-tcg/gts-transpiler` | `0.8.0` | ESM | neutral | 解析 `.gts`、JS 转译、Volar 虚拟 TS 生成与配置解析 |
+| `runtime` | `@gi-tcg/gts-runtime` | `0.8.0` | ESM | neutral | `defineViewModel`、`defineSimpleViewModel`、`defineActionViewModel`、`createDefine`/`createBinding` |
+| `language-plugin` | `@gi-tcg/gts-language-plugin` | `0.8.0` | ESM | neutral | 封装 `GtsVirtualCode` 接入 `@volar/language-core` |
+| `language-server` | `@gi-tcg/gts-language-server` | `0.8.0` | ESM | node + browser | 完整 LSP 实现（含 `./node`、 `./browser` 与 `gts-language-server` CLI） |
+| `language-client-code` | `@gi-tcg/gts-language-client-code` | `0.8.0` | ESM | vscode | 注册 7 种元素的内联颜色与 SVG 图标编辑器装饰 |
+| `typescript-language-service-plugin` | `@gi-tcg/gts-typescript-language-service-plugin` | `0.8.0` | CJS | node | 让原生 `.ts` 文件在 TSServer 中识别 `import ... from "./x.gts"` |
+| `tsc` | `@gi-tcg/gtsc` | `0.8.0` | ESM | node | 基于 `@volar/typescript` `runTsc` 的 `gtsc` 命令行编译器 |
+| `unplugin` | `@gi-tcg/unplugin-gts` | `0.8.0` | ESM | neutral / node / bun | 支持 Vite、esbuild、Rollup、Rolldown、Webpack、Rspack、Bun、Unloader |
+| `prettier-plugin` | `@gi-tcg/prettier-plugin-gts` | `0.8.0` | ESM | neutral | 基于 `parseLoose` 与 `estreePrinters` 的 `.gts` 格式化插件 |
+| `vscode` | `gamingts-vscode`（private） | `0.0.23` | CJS | vscode | VS Code 语言扩展（Grammar、LSP Client、Prettier 集成、元素装饰、TS 补丁） |
+
+## 依赖拓扑
+
+```
+                     ┌──────────────────────┐
+                     │ @gi-tcg/gts-transpiler│
+                     └──────────┬───────────┘
+         ┌──────────────────────┼──────────────────────┐
+         ▼                      ▼                      ▼
+┌─────────────────┐  ┌────────────────────┐  ┌──────────────────────┐
+│  unplugin-gts   │  │ prettier-plugin-gts│  │  gts-language-plugin │
+└─────────────────┘  └────────────────────┘  └──────────┬───────────┘
+                                                        │
+                              ┌─────────────────────────┼─────────────────────────┐
+                              ▼                         ▼                         ▼
+                      ┌──────────────┐       ┌─────────────────────┐   ┌────────────────────┐
+                      │ @gi-tcg/gtsc │       │ gts-language-server │   │ ts-ls-plugin (CJS) │
+                      └──────────────┘       └──────────┬──────────┘   └──────────┬─────────┘
+                                                        │                         │
+                                                        └────────────┬────────────┘
+                                                                     ▼
+                       ┌─────────────────────────┐          ┌─────────────────┐
+                       │ gts-language-client-code├─────────►│ gamingts-vscode │
+                       └─────────────────────────┘          └─────────────────┘
+
+┌────────────────────┐
+│ @gi-tcg/gts-runtime│  (独立运行时库，仅被 transpiler 生成的代码及 Provider 消费)
+└────────────────────┘
+```
+
+## TypeScript 与构建约定
+
+- 根目录 `pnpm-workspace.yaml` 通过 `catalog:` 统一锁定 TypeScript 6（`npm:@typescript/typescript6@^6.0.1`），并包含对 `@volar/typescript` 的补丁（`patches/@volar__typescript.patch`）。
+- ESM 包多数使用 `tsdown --platform neutral` 输出浏览器与 Node 兼容产物；CJS 包（`typescript-language-service-plugin`、`vscode`）以及 `tsc` 使用各自专门的 `tsdown` 参数。
+- 根脚本 `"publish": "pnpm build && pnpm -r publish --access public --no-git-checks"` 统一构建并发布全部公开包。

@@ -1,0 +1,92 @@
+---
+title: 简化与动作 ViewModel
+description: 使用 defineSimpleViewModel 基于 JSON Schema 自动生成配置块，使用 defineActionViewModel 快速创建动作 ViewModel
+---
+
+除了手工编写完整的 `defineViewModel`，`@gi-tcg/gts-runtime` 还内置了两个高阶工厂：`defineSimpleViewModel`（适合纯数据配置子块）和 `defineActionViewModel`（适合纯快捷函数体子块）。
+
+## `defineSimpleViewModel(schema, options?)`
+
+当某个子块只用于收集结构化配置（如 `variable` 的附加选项 `append`、`visible`）时，可以直接传入任意兼容 **Standard JSON Schema v1**（`StandardJSONSchemaV1`，如 **ArkType**、**Zod**、**Valibot**）的 Schema：
+
+```ts
+import { defineSimpleViewModel } from "@gi-tcg/gts-runtime";
+import { type } from "arktype";
+
+class VariableVM extends defineSimpleViewModel(
+  type({
+    "append?": [
+      {
+        "limit?": "number",
+        "value?": "number",
+      },
+      "|",
+      "boolean",
+    ],
+    "visible?": "boolean",
+  }),
+  {
+    booleanSwitch: true,
+    recursive: true,
+  },
+) {}
+```
+
+### 工作机制
+
+1. 运行时调用 `schema["~standard"].jsonSchema.input({ target: "draft-2020-12" })` 获取标准 JSON Schema。
+2. 遍历 `properties` 自动注册每个属性，并将解析出的字段直接写入自动生成的 `SimpleViewModel` 实例（可通过 `VariableVM.Model` 访问并继承）。
+3. 在类型层面自动生成：
+   - 每个字段的 `uniqueKey(): K`
+   - 基于属性是否可选自动推导 `required(): true | false`
+
+### 选项 `SimpleViewModelOptions`
+
+| 选项 | 默认值 | 效果 |
+|---|---|---|
+| `recursive` | `false` | 当属性 Schema 为对象（或 `anyOf` 中包含唯一对象分支）时，允许既传位置对象参数 `append ({ limit: 5 });` 又写嵌套块 `append { limit 5; value 1; };` |
+| `booleanSwitch` | `false` | 使用 `Ajv2020` 检测属性 Schema 是否接受 `true`；若兼容且未启用对象递归分支，允许无参数开关写法 `"visible";` 或 `visible;`（等价于 `true`） |
+
+### 继承 `SimpleViewModel.Model` 扩展额外属性
+
+```ts
+class NamedVariableModel extends VariableVM.Model {
+  name?: string;
+}
+
+class NamedVariableVM extends VariableVM.narrow({ name: "default" }).extend(
+  NamedVariableModel,
+  (helper) => ({
+    name: helper.attribute<{
+      <TMeta extends { name: string }, const Name extends string>(
+        this: AR.This<TMeta>,
+        name: Name,
+      ): AR.DoneRewriteMeta<{ name: Name }>;
+    }>((model, [name]) => {
+      model.name = name;
+    }),
+  }),
+) {}
+```
+
+---
+
+## `defineActionViewModel<Signature, InitMeta>()`
+
+当某个块（例如只需写一段快捷函数的回调容器）唯一允许的内容就是直接快捷函数体 `"~action"` 时，无需手工构造 `ActionModel` 与 `helper.attribute`，可以直接使用 `defineActionViewModel`：
+
+```ts
+import { defineActionViewModel, type AR } from "@gi-tcg/gts-runtime";
+
+type Operation<Meta> = (arg: { meta: Meta }) => void;
+
+const CallbackVM = defineActionViewModel<
+  <Meta>(this: AR.This<Meta>, op: Operation<Meta>) => AR.Done
+>();
+```
+
+### 特点与产物
+
+- 返回 `IViewModel<ActionModel<ModelActionSig>, { "~action": Signature & { required(): true }; "~meta": InitMeta }, []>`。
+- `"~action"` 自动标记为 `required(): true`，如果使用者遗漏了函数体，`gtsc` 与 IDE 会立即报缺失错误。
+- 解析产物为 `ActionModel<Fn>` 实例，直接通过 `model.action` 获取编译后的回调执行函数。

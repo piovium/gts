@@ -1,0 +1,55 @@
+---
+title: Transpiler 内部原理
+description: 剖析 @gi-tcg/gts-transpiler 的解析插件、AST 扩展、类型擦除与双输出架构
+---
+
+`@gi-tcg/gts-transpiler` 是整个 GTS 工具链的编译中枢，入口位于 `packages/transpiler/src/index.ts`。它完全基于浏览器友好的纯 ESM 依赖（`acorn`、`@sveltejs/acorn-typescript`、`esrap`、`espolar`、`zimmerframe`、`magic-string`）构建，既能运行在 Node.js / 构建插件中，也能直接在浏览器内实时执行。
+
+## 双公共入口
+
+```ts
+// 1. 构建 / 运行时转译入口
+export function transpile(
+  source: string,
+  filename: string,
+  option: TranspileOption,
+): TranspileResult; // { code: string, sourceMap: SourceMap }
+
+// 2. IDE / 类型检查入口
+export function transpileForVolar(
+  source: string,
+  filename: string,
+  option: VolarTranspileOption,
+): VolarMappingResult; // { code: string, mappings: CodeMapping[] }
+```
+
+## 1. 解析阶段（`src/parse/`）
+
+解析器以 `acorn.Parser.extend(tsPlugin())` 为基底，按需叠加 GTS 插件：
+
+| 函数 | 启用插件 | 适用场景 |
+|---|---|---|
+| `parse(input, options?)` | `gtsPlugin(options)` | 运行时转译（严格语法校验） |
+| `parseLoose(input, options?)` | `loosePlugin` + `recordCallLParenPlugin` + `gtsPlugin({ allowEmptyShortcutMember: true, allowEmptyPositionalAttribute: true })` | IDE 语言服务与 Prettier 格式化 |
+
+- **`gtsPlugin`**：扩展产生式并生成 8 个 GTS 专用 AST 节点：`GTSDefineStatement`、`GTSNamedAttributeDefinition`、`GTSAttributeBody`、`GTSPositionalAttributeList`、`GTSNamedAttributeBlock`、`GTSDirectFunction`、`GTSShortcutFunctionExpression`、`GTSShortcutArgumentExpression`。
+- **`loosePlugin`**：在用户键入未完成（例如缺少右括号、尾随 `.`、未闭合语句）时插入占位符或恢复错误，确保 Volar 语言服务依然能够提供补全与诊断。
+- **`recordCallLParenPlugin`**：记录函数调用左括号位置，帮助 IDE 在输入空格触发签名提示时准确映射参数位置。
+- **`GtsTranspilerError`**：封装解析与转换期间的错误及 `SourceLocation`（1-based 行列号），供 LSP 转换为 0-based 编辑器诊断。
+
+## 2. 运行时转换管道（`src/transform/`）
+
+当调用 `transpile()` 时，数据依次流经以下三个步骤：
+
+1. **`gtsToTs(ast, option)`**（基于 `zimmerframe` 遍历）：
+   - 在程序头部插入两条导入：`createDefine` / `createBinding`（来自 `runtimeImportSource`）与默认导入 `__gts_rootVm`（来自 `${providerImportSource}/vm`）。
+   - 将每个 `GTSDefineStatement` 转换为 `__gts_node_i` 节点树；若存在 `as` 绑定，生成 `__gts_bindings_i = __gts_createBinding(__gts_rootVm, __gts_node_i)` 并将其提升到模块顶部绑定区，最后在原位发出 `__gts_createDefine(__gts_rootVm, __gts_node_i)`。
+   - 转换位置标识符（`/^[a-z_]/` → 字面量）、快捷函数（`:(expr)` → `__gts_fnArg => expr`）、快捷成员（`:foo` → `__gts_fnArg.foo`）以及直接函数体（`name: "~action"`）。
+2. **`eraseTs(tsAst)`**：
+   - 剥离全部 TypeScript 类型注解、接口、`type` 别名、非运行时 `namespace`、`as` 类型断言、`satisfies` 与非空断言 `!`，留下纯 JavaScript ESTree AST。
+3. **`esrap` 打印**：
+   - 使用 `esrap/languages/ts` 打印最终 JavaScript 字符串并生成标准的 V3 `SourceMap`。
+
+## 3. Volar 转换管道（`src/transform/volar/`）
+
+`transpileForVolar()` 不生成运行时节点对象，而是使用 `gtsToTypingsWalker` 生成能够驱动 TypeScript 编译器做精确推导、补全和校验的虚拟 TypeScript 代码，并配合 `applyReplacements` 与 `espolar` 输出原生 `CodeMapping[]`。详细机制请参见 [语言工具链与 IDE 支持](/docs/internal/language-tooling)。

@@ -1,0 +1,68 @@
+---
+title: 配置解析规范
+description: package.json gamingTs 字段、三级合并优先级与平台无关配置解析器
+---
+
+GTS 的配置决定了编译器向生成代码注入的运行时函数来源和 Provider ViewModel 来源。具体实现位于 `packages/transpiler/src/config.ts`。
+
+## 配置优先级
+
+配置按以下顺序合并，后者覆盖前者：
+
+```
+DEFAULT_GTS_CONFIG  <  最近的 package.json "gamingTs" 字段  <  内联 TranspileOption
+```
+
+### 1. 默认值（`DEFAULT_GTS_CONFIG`）
+
+```ts
+const DEFAULT_GTS_CONFIG: Required<GtsConfig> = {
+  runtimeImportSource: "@gi-tcg/gts-runtime",
+  providerImportSource: "@gi-tcg/core/gts",
+};
+```
+
+### 2. `package.json` 的 `gamingTs` 字段
+
+解析器从目标 `.gts` 文件所在目录开始向上逐级查找 `package.json`，直到遇到第一个包含 `gamingTs` 字段的配置文件（或到达文件系统根目录 / `stopDir`）：
+
+```json
+{
+  "name": "my-cards",
+  "gamingTs": {
+    "providerImportSource": "@example/provider",
+    "runtimeImportSource": "@example/provider/runtime"
+  }
+}
+```
+
+### 3. 内联选项（API / 插件传参）
+
+直接向 `transpile()` 或构建插件传入参数，会覆盖 `package.json` 中的同名配置：
+
+```ts
+import gts from "@gi-tcg/unplugin-gts/vite";
+
+export default {
+  plugins: [
+    gts({
+      runtimeImportSource: "@my-game/runtime",
+      providerImportSource: "@my-game/provider",
+    }),
+  ],
+};
+```
+
+## 配置字段说明
+
+| 字段 | 类型 | 默认值 | 生成的导入语句 |
+|---|---|---|---|
+| `runtimeImportSource` | `string` | `"@gi-tcg/gts-runtime"` | `import { createDefine as ..., createBinding as ... } from "<runtimeImportSource>"` |
+| `providerImportSource` | `string` | `"@gi-tcg/core/gts"` | `import __gts_rootVm from "<providerImportSource>/vm"` |
+
+## 同步与异步解析 API
+
+为兼容不同运行环境（浏览器、Node.js、Volar 同步虚拟代码创建、Bun、Vite 异步构建），`config.ts` 采用**生成器状态机**（`resolveGtsConfigImpl`）复用核心查找逻辑，并默认使用 `path-browserify-esm` 保证平台无关性：
+
+- **`resolveGtsConfig(filePath, inlineConfig, options)`**：异步版本，由 `unpluginFactory`（Vite / esbuild / Rollup / Webpack 等）使用；未传 `pathModule` 时自动按需导入 `node:path`。
+- **`resolveGtsConfigSync(filePath, inlineConfig, options)`**：同步版本，由 `@gi-tcg/gts-language-plugin`（配合 `ts.sys.readFile`）和 `@gi-tcg/unplugin-gts/unloader`（配合 `fs.readFileSync`）使用。

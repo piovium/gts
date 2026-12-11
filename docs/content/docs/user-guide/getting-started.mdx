@@ -1,25 +1,31 @@
 ---
 title: 快速上手
+description: 从零配置 GamingTS 项目，集成构建插件、类型检查、格式化与 IDE 支持
 ---
 
-本文介绍如何从零开始搭建一个使用 GTS 的项目，并编写你的第一张卡牌定义。
+本节介绍如何从零搭建一个使用 GTS 的项目，配置构建插件与编辑器工具链，并编写你的第一张角色与状态定义。
 
-## 项目配置
+## 1. 安装核心包与配置构建环境
 
-### 安装依赖
+GTS 使用 **pnpm** 管理生态包，完整工作流通常包含以下组件：
 
-GTS 工具链需要以下 npm 包：
+- `@gi-tcg/gts-transpiler` — GTS 解析与编译核心（通常由构建插件自动依赖）
+- `@gi-tcg/gts-runtime` — 生成代码在运行时调用的 MVVM 执行库
+- `@gi-tcg/unplugin-gts` — 统一构建插件，支持 Vite、esbuild、Rollup、Rolldown、Webpack、Rspack、Bun 与 Node Unloader
+- `@gi-tcg/gtsc` — 支持 `.gts` 文件的命令行 TypeScript 类型检查器
+- `@gi-tcg/prettier-plugin-gts` — Prettier `.gts` 代码格式化插件（可选）
 
-- `@gi-tcg/gts-transpiler` — transpiler 核心
-- `@gi-tcg/gts-runtime` — 运行时库
-- `@gi-tcg/unplugin-gts` — 构建插件（vite、esbuild 等）
-- `@gi-tcg/gtsc` — CLI 类型检查（可选）
+此外，还需要安装一个 **Provider** 包——它定义具体游戏领域可用的根实体与属性（例如七圣召唤中的 `@gi-tcg/core`）。
 
-此外，你还需要一个 **Provider** 包——它定义了你的游戏领域的 ViewModel（即可用的 `define` 属性和快捷函数）。以七圣召唤为例，Provider 来自 `genius-invokation` 项目的 `@gi-tcg/core` 包。
+使用下方交互式配置生成器，一键生成你的 `package.json` 与构建配置：
 
-### 配置 `package.json`
+```interactive
+{ "widget": "config-builder", "title": "交互式工程配置生成器" }
+```
 
-在项目的 `package.json` 中添加 `gamingTs` 字段，指定 Provider 和 Runtime 的导入路径：
+## 2. 配置 `package.json`
+
+在项目根目录或子包的 `package.json` 中加入 `gamingTs` 字段，指明编译期自动插入的 Provider 与 Runtime 模块路径：
 
 ```json
 {
@@ -30,24 +36,22 @@ GTS 工具链需要以下 npm 包：
 }
 ```
 
-- `providerImportSource` — Provider 包的路径前缀，将从此路径的 `/vm` 子路径导入 root ViewModel
-- `runtimeImportSource` — Runtime 函数（`createDefine`、`createBinding`）的导入源
+- `providerImportSource` — 编译器会从此路径的 `/vm` 子路径默认导入根 ViewModel（即 `import __gts_rootVm from "@gi-tcg/core/gts/vm"`）
+- `runtimeImportSource` — 编译器会从此路径导入 `createDefine` 与 `createBinding`
 
-### 构建集成
+> [!TIP]
+> 在 Vite 中集成 `@gi-tcg/unplugin-gts` 时，请使用**默认导入**：
+> ```ts
+> import gts from "@gi-tcg/unplugin-gts/vite";
+>
+> export default {
+>   plugins: [gts()],
+> };
+> ```
 
-使用 vite：
+## 3. 编写第一个角色定义
 
-```ts
-import { gts } from "@gi-tcg/unplugin-gts/vite";
-
-export default {
-  plugins: [gts()],
-};
-```
-
-## 第一个角色定义
-
-下面是一个最小但完整的角色定义示例：
+下面的示例定义了「芭芭拉」及其普通攻击、元素战技：
 
 ```gts
 import { DamageType, DiceType } from "@gi-tcg/core/builder";
@@ -78,15 +82,13 @@ define character {
 }
 ```
 
-### 关键要点
+要点说明：
 
-1. **`import`** 从 Provider 导入类型和工具（`DamageType`、`DiceType`、`$` 查询宏等）
-2. **`define skill { ... }`** 定义技能——先写技能，再在角色中引用
-3. **`define character { ... }`** 定义角色——包含 `id`、`tags`、基础属性、`skills` 列表
-4. **`as Name`** 将定义导出为一个变量，供其他定义引用
-5. **快捷函数** 以 `:method(args)` 形式在技能体内调用
+1. **先定义被引用项或惰性引用**：`define skill { id ... as WhisperOfWater; }` 导出句柄变量，供 `define character` 中的 `skills` 引用。
+2. **小写标识符语法糖**：`tags hydro, catalyst, mondstadt;` 中以小写字母或下划线开头的标识符会自动转为字符串字面量，大写开头的则保留为变量引用。
+3. **直接快捷函数体**：技能块中一旦出现 `:damage(...)` 等冒号前缀调用，后续语句会整体编译为该技能的 `~action` 执行体。
 
-## 第一个卡牌定义
+## 4. 编写第一个状态定义
 
 ```gts
 define status {
@@ -101,27 +103,39 @@ define status {
 }
 ```
 
-这个定义创建了一个名为"冻结"的角色状态：
-- `oneDuration` — 持续到回合结束
-- `tags disableSkill` — 标记为禁用技能
-- `on increaseDamaged` — 当所附属角色受伤时触发
-- `when :( ... )` — 条件过滤器（仅火元素/物理伤害触发）
-- `:e.increaseDamage(2)` — 增加伤害
-- `:dispose()` — 移除此状态
+这段定义创建了一个「冻结」角色状态：
 
-## 文件组织
+- `oneDuration;` — 持续一回合后自动清除
+- `tags disableSkill;` — 标记为禁用技能类状态
+- `on increaseDamaged { ... }` — 注册受伤增伤事件的监听器
+- `when :( ... );` — 仅在受到火元素或物理伤害时触发
+- `:e.increaseDamage(2);` 与 `:dispose();` — 增加 2 点伤害并销毁自身
 
-在 `genius-invokation` 中，`.gts` 文件按此结构组织：
+## 5. IDE 与格式化支持
+
+- **VS Code 扩展 (`gamingts-vscode`)**：提供 `.gts` 语法高亮、元素色彩与图标装饰器、属性名补全、悬停类型提示、跳转定义与实时诊断；同时支持根据 `package.json` 的 `gamingTs` 字段提供 JSON Schema 校验。
+- **类型检查 (`gtsc`)**：在 CI 或本地运行 `pnpm exec gtsc --noEmit`，即可对 `.ts` 与 `.gts` 进行全量联合类型检查。
+- **代码格式化 (`@gi-tcg/prettier-plugin-gts`)**：在 `prettier.config.mjs` 中启用即可统一格式化 `.gts` 文件：
+
+```js
+export default {
+  plugins: ["@gi-tcg/prettier-plugin-gts"],
+};
+```
+
+## 6. 推荐项目目录结构
+
+在卡牌数据包（如 `genius-invokation` 的 `data/src/`）中，通常按职责拆分 `.gts` 与加载入口：
 
 ```
 data/src/
-├── begin.ts               # 入口：创建 Registry，开始作用域
-├── end.ts                 # 结束作用域，导出 getter
-├── index.ts               # 聚合所有数据文件
-├── commons.gts            # 通用共享状态（冻结、结晶等）
+├── begin.ts               # 创建 Registry 并开启定义作用域
+├── end.ts                 # 结束作用域并导出数据索引
+├── index.ts               # 聚合导入所有卡牌与角色文件
+├── commons.gts            # 冻结、结晶、共鸣等通用共享状态
 ├── characters/
+│   ├── hydro/barbara.gts
 │   ├── pyro/mavuika.gts
-│   ├── hydro/furina.gts
 │   └── ...
 └── cards/
     ├── equipment/weapon/sword.gts
@@ -129,5 +143,3 @@ data/src/
     ├── support/ally.gts
     └── ...
 ```
-
-`begin.ts` 和 `end.ts` 包装了数据加载作用域，确保所有 `define` 语句的副作用被正确记录。

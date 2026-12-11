@@ -1,0 +1,45 @@
+---
+title: Runtime 内部实现
+description: 剖析 @gi-tcg/gts-runtime 的 ViewModelRuntime、View 缓存、执行上下文栈与 Schema VM
+---
+
+`@gi-tcg/gts-runtime`（入口 `packages/runtime/src/index.ts`）以极小的运行时开销支撑着 `define` 语句的绑定收集、模型构建与类型提示。
+
+## 1. View 与全局 `WeakMap` 注册表（`src/view.ts`）
+
+每个顶层 `define` 经过编译器后都会变成一个 `SingleAttributeNode` 静态对象。为了保证 `createBinding`（binder 趟）与 `createDefine`（action 趟）之间既共享一致的 `View` 对象引用、又不污染节点树本身，runtime 维护了一个模块级私有注册表：
+
+```ts
+const viewRegistry = new WeakMap<SingleAttributeNode, RegisteredViews>();
+```
+
+`getViewForNode(node, kind)` 对同一 `SingleAttributeNode` 的 `"root"`（顶层单元素包装 `{ attributes: [node] }`）和 `"named"`（子块 `node.named ?? { attributes: [] }`）各懒创建并缓存唯一一个 `View` 实例。
+
+## 2. 执行上下文与构造上下文（`src/execution_context.ts`）
+
+Runtime 使用两个独立的同步栈帧状态（均通过 `try { ... } finally { ... }` 恢复，保证异常和嵌套调用不泄漏状态）：
+
+- **`currentExecution`（`ViewModelExecution`）**：记录当前执行趟次 `phase`（`"action" | "binder"`）与可选的 `bindingContext`（`BindingContext` 实例）。由 `createDefine` / `createBinding` 通过 `runInViewModelExecution` 设置。
+- **`currentModelContext`（`ModelConstructionContext`）**：在 `ViewModelRuntime.parse(view, ...args)` 执行期间通过 `runWithCurrentView` 设置，持有 `{ view, phase }`，从而支撑了 `getCurrentView()`、`getCurrentModelContext()` 与 `getCurrentContext()` 在 Model 构造器中的安全读取。
+
+## 3. `ViewModelRuntime` 与描述符（`src/view_model.ts`）
+
+`defineViewModel` 内部实例化一个 `ViewModelRuntime`（维护 `#registeredActions`、`#registeredBinders` 两张 `Map` 与构造函数 `#Ctor`），并交给 `createViewModel(vmr)` 生成 `ViewModelDescriptor` 类：
+
+- **`parse(view, ...args)`**：设置当前 `View`，执行 `new this.#Ctor(...args)`，依次遍历 `view["~node"].attributes`；若处于 `"action"` 阶段且属性未注册则返回错误；若处于 `"binder"` 阶段且 `attrNode.binding` 为真，则向 `BindingContext` 追加返回值。
+- **`bind(...args)`**：内部动态派生 `class ReboundCtor extends ParentCtor { constructor() { super(...args); } }` 并克隆动作/绑定映射表，产出无参构造函数签名的新 ViewModel。
+- **`extend(ChildCtor, modelDefFn)`**：克隆映射表并替换构造器，再把新增或覆盖的属性定义写入新 `ViewModelRuntime`。
+- **`narrow(newMeta)`**：运行时直接返回 `this`，仅在 TypeScript 类型层重写 `~namedDefinition["~meta"]`。
+
+## 4. `defineSimpleViewModel`（`src/simple_view_model.ts`）
+
+接收任意实现 `@standard-schema/spec` `StandardJSONSchemaV1` 接口的 Schema（例如 ArkType 或 Zod）：
+
+- 通过 `schema["~standard"].jsonSchema.input({ target: "draft-2020-12" })` 转换为 JSON Schema 对象。
+- 若启用 `recursive: true`，识别单对象分支（`type: "object"` 或仅有一个对象分支的 `anyOf`），递归创建子 `SimpleViewModel`；支持位置传入对象字面量或书写嵌套块。
+- 若启用 `booleanSwitch: true`，通过内置的 `Ajv2020({ strict: false })` 编译属性 Schema 测试 `validate(true)`；若通过且非递归对象，则允许无参开关语法（设为 `true`）。
+- 生成类的静态属性 `.Model` 暴露内部生成的基类构造函数，供 `.extend()` 继承扩展。
+
+## 5. `defineActionViewModel`（`src/action_view_model.ts`）
+
+导出极简的 `ActionModel<Fn>`（仅含 `action!: Fn` 字段），并通过 `defineViewModel` 注册唯一一个标记为 `required(): true` 的 `"~action"` 属性，将直接快捷函数体自动赋值到 `model.action`。

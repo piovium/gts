@@ -1,74 +1,66 @@
 ---
-title: Meta 类型重写
+title: Meta 类型重写与 mergeMeta
+description: 使用 AR.This、AR.DoneRewriteMeta、AR.WithRewriteMeta 与 mergeMeta 实现编译期状态演化
 ---
 
-Meta 重写 (meta rewriting) 是 GTS 中最精妙的机制之一。它允许属性链在**编译时**（通过 TypeScript 类型）追踪累积的状态，为后续属性提供类型安全的约束。
+Meta 重写（Meta Rewriting）是 GTS 类型系统最核心的机制之一：它允许属性链在**纯编译期**（TypeScript 类型层面）追踪不断累积的状态，为后续属性和函数体提供上下文精确的自动补全与静态校验。
 
-## 为什么需要 Meta
+```interactive
+{ "widget": "meta-flow", "title": "编译期 Meta 类型演化与 mergeMeta 交互式追踪" }
+```
 
-考虑以下场景：一个实体先定义变量 `chakra`，之后在事件处理中需要引用它。如果 `chakra` 变量名没有在类型层面被追踪，后续 `getVariable("chakra")` 将无法得到类型检查：
+## 为什么需要 Meta？
 
 ```gts
 define status {
   id 114072 as ChakraDesiderataStatus;
-  variable chakra, 0;     // ← 定义
+  variable chakra, 0;       // Meta 从 { varNames: never } 演变为 { varNames: "chakra" }
   on useSkill {
-    :getVariable("chakra"); // ← 引用 —— 需要确保 "chakra" 是合法的
+    :getVariable("chakra"); // ✓ 合法
+    :getVariable("typo");   // ✗ 编译期报错：不存在名为 "typo" 的变量
   }
 }
 ```
 
-Meta 重写使 TypeScript 能在编译时验证变量名的合法性。
+Meta 只存在于类型推导过程中（Volar 虚拟代码生成阶段），**不生成任何多余的运行时 JavaScript 开销**。
 
-## Meta 的生命周期
+## 初始 Meta 与 `.narrow()`
 
-每个 ViewModel 都有一个关联的 Meta 类型。初始 Meta 在 `defineViewModel` 的第三个参数中定义：
-
-```ts
-const StatusVM = defineViewModel(
-  StatusBuilder,
-  (helper) => ({ /* 属性定义 */ }),
-  null! as { varNames: never },  // 初始 Meta
-);
-```
-
-当属性被解析时，Meta 类型可以被子属性"重写"（更新）：
+在 `defineViewModel` 的第三个参数中指定 ViewModel 的初始 Meta 类型：
 
 ```ts
-// 初始 meta: { varNames: never }
-
-// 解析 variable chakra, 0; 后
-// meta 变为: { varNames: "chakra" }
-
-// 解析 variable count, 0; 后
-// meta 变为: { varNames: "chakra" | "count" }
-```
-
-### 缩窄派生 ViewModel 的初始 Meta
-
-当派生 ViewModel 需要使用更具体的初始 Meta 时，调用 `.narrow(meta)`：
-
-```ts
-type EntityMeta = {
-  type: "status" | "summon";
+type BuilderMeta = {
+  varNames: string;
 };
 
-class EntityVM extends defineViewModel(
-  EntityBuilder,
-  (helper) => ({ /* 属性定义 */ }),
-  {} as EntityMeta,
+class SkillVM extends defineViewModel(
+  SkillBuilder,
+  (helper) => ({ /* ... */ }),
+  {} as { varNames: never } satisfies BuilderMeta,
 ) {}
+```
 
+当派生 ViewModel 需要收窄初始 Meta 时，请使用 `.narrow(newMeta)`：
+
+```ts
 class StatusVM extends EntityVM.narrow({ type: "status" }) {}
 ```
 
-`StatusVM` 复用 `EntityVM` 的 action 和 binder，但它的初始 Meta 会被缩窄为 `{ type: "status" }`。这个操作只影响类型；运行时仍使用同一个 ViewModel 实现。
+> [!NOTE]
+> 早期版本中 Meta 收窄与构造参绑定共用 `.bind()`；现已明确拆分：**`.bind(...args)` 专用于绑定 Model 构造参数，`.narrow(meta)` 专用于收窄初始 Meta**。
 
-Meta 的这种“重绑定”此前由 `.bind` 承担，现已改名为 `.narrow`。由于 TypeScript 的类型限制，构造参数绑定和 Meta 缩窄不能由同一个 `.bind` API 同时可靠地表达：`.bind(...args)` 现在只绑定 Model 的构造参数，而 `.narrow(meta)` 专门处理初始 Meta。
+## `AR`（`AttributeReturn`）类型工具箱
 
-## 实现 Meta 重写
+| 类型 | 含义 |
+|---|---|
+| `AR.This<TMeta>` | 在方法签名 `this` 参数上读取调用点当前的 `Meta` 类型 |
+| `AR.EnableIf<Cond, T = void>` | 条件类型门控，`Cond` 不为 `true` 时收窄为 `never` |
+| `AR.Done` | 无嵌套块，且不修改当前 `Meta` |
+| `AR.With<VMI, TMeta?>` | 打开子 ViewModel 实例 `VMI` 对应的嵌套块，可选指定子块初始 `TMeta` |
+| `AR.DoneRewriteMeta<NewMeta>` | 无嵌套块，并将后续语句的 `Meta` 重写为 `NewMeta` |
+| `AR.WithRewriteMeta<NewMeta, VMI, TMeta?>` | 打开嵌套块 `VMI`，并将**父块后续语句**的 `Meta` 重写为 `NewMeta` |
 
-### 重写 Meta 的属性定义
+### 示例：属性重写当前块 Meta
 
 ```ts
 variable: helper.attribute<{
@@ -83,124 +75,62 @@ variable: helper.attribute<{
 }>(() => {}),
 ```
 
-关键点：
-- **`this: AR.This<TMeta>`** — 接收当前 meta 类型
-- **`AR.WithRewriteMeta<NewMeta, VMI>`** — 声明此属性同时打开嵌套 VM **并**重写 meta；`VMI` 为子 VM 的实例类型
-- **`NewMeta`** — 新 meta 类型，通过 `TMeta["varNames"] | TVarName` 追加变量名
+这里使用了 `const TVarName extends string` 捕获字面量类型，并将结果并入 `TMeta["varNames"] | TVarName`。
 
-### 后续属性使用 Meta
+## 使用 `mergeMeta` 从嵌套子块回传状态
 
-后续的属性通过 `TMeta` 参数获得当前的 meta 类型：
+很多时候，新引入的 Meta 信息并不是由外层属性参数直接决定的，而是在**嵌套块内部**进一步修改的。例如：
+
+```gts
+define summon {
+  id 112011 as MelodyLoop;
+  usage 2 {
+    name not_a_usage; // ← 在 NamedVariableVM 内部重写了 name Meta！
+  };
+  on endPhase {
+    const val = :getVariable("not_a_usage"); // ← 期望外层也能识别 "not_a_usage"
+  };
+}
+```
+
+`AttributeDefinition` 支持在属性类型上声明 `mergeMeta(meta, subMeta)` 方法，让编译器在退出子 ViewModel 时将子块结束后的最终 Meta（`subMeta`）回传合并到父块 Meta 中：
 
 ```ts
-getVariable: helper.attribute<{
+usage: helper.attribute<{
   <TMeta extends BuilderMeta>(
     this: AR.This<TMeta>,
-    name: TMeta["varNames"], // 限制为已定义的变量名
-  ): AR.Done;
+    count: number,
+  ): AR.With<NamedVariableVM, { name: "usage" }>;
+  mergeMeta: <
+    const TMeta extends BuilderMeta,
+    const TSubMeta extends { name: string },
+  >(
+    meta: TMeta,
+    subMeta: TSubMeta,
+  ) => {
+    varNames: TMeta["varNames"] | TSubMeta["name"];
+  };
 }>(() => {}),
 ```
 
-```gts
-:getVariable("chakra");  // ✓ OK —— "chakra" 在 varNames 中
-:getVariable("typo");    // ✗ TypeScript Error —— 未定义
-```
-
-## `AR` 类型完整参考
+同样地，`on` 块内定义的局部 `variable` 也可以通过 `mergeMeta` 向上冒泡回传给外层实体：
 
 ```ts
-namespace AR {
-  type This<TMeta> = { "~meta": TMeta };
-  type EnableIf<Cond, T> = Cond extends true ? T : never;
-  type Done = { namedDefinition: { "~meta": void } };
-
-  type With<
-    VMI extends IViewModelInstance,
-    TMeta = VMI["~viewModel"]["~namedDefinition"]["~meta"],
-  > = {
-    namedDefinition: BlockDefinitionRewriteMeta<
-      VMI["~viewModel"]["~namedDefinition"],
-      TMeta
-    >;
+on: helper.attribute<{
+  <Meta extends BuilderMeta>(
+    this: AR.This<Meta>,
+    eventName: "endPhase" | "actionPhase",
+  ): AR.With<SkillVM, { varNames: Meta["varNames"] }>;
+  mergeMeta: <
+    const TMeta extends BuilderMeta,
+    const TSubMeta extends BuilderMeta,
+  >(
+    meta: TMeta,
+    subMeta: TSubMeta,
+  ) => {
+    varNames: TMeta["varNames"] | TSubMeta["varNames"];
   };
-
-  type DoneRewriteMeta<NewMeta> = {
-    namedDefinition: { "~meta": void };
-    rewriteMeta: NewMeta;
-  };
-
-  type WithRewriteMeta<
-    NewMeta,
-    VMI extends IViewModelInstance,
-    TMeta = VMI["~viewModel"]["~namedDefinition"]["~meta"],
-  > = {
-    namedDefinition: BlockDefinitionRewriteMeta<
-      VMI["~viewModel"]["~namedDefinition"],
-      TMeta
-    >;
-    rewriteMeta: NewMeta;
-  };
-}
+}>(() => {}),
 ```
 
-| 返回类型 | 含义 |
-|---|---|
-| `AR.Done` | 无嵌套块，不修改 meta |
-| `AR.With<VM>` | 有嵌套块，委托给子 VM |
-| `AR.DoneRewriteMeta<New>` | 无嵌套块，但重写 meta |
-| `AR.WithRewriteMeta<New, VM>` | 有嵌套块 + 重写 meta |
-
-## 完整示例：变量系统
-
-以下展示 `variable` 和 `getVariable` 如何通过 Meta 重写协作：
-
-```ts
-const EntityVM = defineViewModel(
-  EntityBuilder,
-  (helper) => ({
-    variable: helper.attribute<{
-      <TMeta extends EntityMeta, const TVarName extends string>(
-        this: AR.This<TMeta>,
-        variable: TVarName,
-        initialValue: number,
-      ): AR.WithRewriteMeta<
-        { varNames: TMeta["varNames"] | TVarName },
-        VariableVM
-      >;
-    }>(() => {}),
-
-    getVariable: helper.simpleAttribute<{
-      <TMeta extends EntityMeta>(
-        this: AR.This<TMeta>,
-        name: TMeta["varNames"],
-      ): AR.Done;
-    }>()(function(this: EntityBuilder, name: string) {
-      return this.variables.get(name);
-    }),
-  }),
-  { varNames: never } as EntityMeta,
-);
-```
-
-### 类型检查流程
-
-```gts
-define status {
-  id 114072 as ChakraDesiderataStatus;
-  variable chakra, 0;              // meta: { varNames: "chakra" }
-  on useSkill {
-    // 当前 meta: { varNames: "chakra" }
-    const val = :getVariable("chakra");  // ✓
-    // :getVariable("wrong") 将被 TypeScript 报错
-  }
-}
-```
-
-## Meta 重写的适用范围
-
-Meta 类型只在**编译时**存在——它不产生任何运行时代码。transpiler 的 Volar 变换管道使用 Meta 信息生成类型别名，TypeScript 用这些类型验证 GTS 定义的合法性。
-
-常见的 Meta 追踪场景：
-- **变量名** — `variable` 追加 varNames
-- **使用次数标识** — `usage perRound, 1 { name foo }` 追加 usage 名
-- **实体类型特定约束** — 根据实体类型限制可用属性
+这样一来，无论是向下传递（`AR.With<SubVM, SubInitMeta>`）还是向上汇总（`mergeMeta`），整个多层嵌套树上的 Meta 状态都能始终保持精准一致。

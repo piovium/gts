@@ -1,0 +1,107 @@
+---
+title: GTS 形式语法规范
+description: 与 packages/transpiler/src/parse/gts_plugin.ts 完全同步的 BNF 语法与语义规则
+---
+
+GamingTS 是 ECMAScript / TypeScript 的语法超集。本页规范直接对应解析器核心实现 [`packages/transpiler/src/parse/gts_plugin.ts`](https://github.com/piovium/gts/blob/main/packages/transpiler/src/parse/gts_plugin.ts)。
+
+```interactive
+{ "widget": "live-transpile", "preset": "frozen", "title": "语法实测：编辑任意 GTS 产生式查看编译结果" }
+```
+
+## 形式文法（BNF）
+
+```
+Statement:
++   DefineStatement
+
+DefineStatement:
+    "define" [no LineTerminator here] NamedAttributeDefinition
+
+NamedAttributeDefinition:
+    AttributeName AttributeBody AttributeBindingClause? ";"
+
+AttributeName:
+    Identifier
+    StringLiteral
+
+AttributeBody:
+    PositionalAttributeList? NamedAttributeBlock?
+    PositionalAttributeList "," NamedAttributeBlock
+
+AttributeBindingClause:
+    "as" BindingAccessModifier? Identifier
+
+BindingAccessModifier:
+    "private"
+    "protected"
+    "public"
+
+PositionalAttributeList:
+    AttributeExpression
+    AttributeExpression "," PositionalAttributeList
+
+NamedAttributeBlock:
+    "{" NamedAttributeList DirectShortcutFunction? "}"
+
+NamedAttributeList:
+    [empty]
+    NamedAttributeDefinition NamedAttributeList
+
+AttributeExpression:
+    ":" ShortcutFunction
+    [lookahead != "{"] CallExpression OptionalChain?
+    [lookahead != "{"] MemberExpression OptionalChain?
+
+DirectShortcutFunction:
+    [lookahead = one of ":", ReservedWord]
+    FunctionBody[~Yield, ~Await]
+
+ShortcutFunction:
+    "<" TypeAnnotation ">" "(" Expression[+In, ~Yield, ~Await] ")"
+    "<" TypeAnnotation ">" "{" FunctionBody[~Yield, ~Await] "}"
+    "(" Expression[+In, ~Yield, ~Await] ")"
+    "{" FunctionBody[~Yield, ~Await] "}"
+
+PrimaryExpression:
+    # 仅在 ShortcutFunction 或 DirectShortcutFunction 上下文内合法
++   ShortcutArgumentExpression
+
+ShortcutArgumentExpression:
+    ":" Identifier
+```
+
+## 关键语法边界与规则
+
+### 1. 上下文关键字 `define`
+
+`define` 仅在模块顶层（`topLevel === true`）且紧随其后**不存在换行符**时触发 `GTSDefineStatement`。在函数内部、类内部或换行书写的 `define` 会按普通 TypeScript 标识符处理。
+
+### 2. 属性名（`AttributeName`）
+
+- 支持标识符（`id`、`on`、`health`）或字符串字面量（`"visible"`）。
+- 字符串属性名**禁止以 `~` 开头**（例如 `"~action"`），`~` 前缀由编译器保留用于内部合成属性节点。
+
+### 3. 位置参数（`PositionalAttributeList`）
+
+- **禁止裸 `{` 开头**：若位置参数需要传入对象字面量，必须外加圆括号 `({ limit: 3 })`；无括号的 `{ ... }` 始终解析为 `NamedAttributeBlock`。
+- **允许块前尾逗号**：`PositionalAttributeList "," NamedAttributeBlock` 是合法的（例如 `foo bar, { baz 1; };`）。
+- **下标链优先级**：位置表达式通过 `parseExprSubscripts` 解析（如 `DamageType.Hydro`、`getLimit(5)?.value`、`$.my.active`）；使用二元运算或箭头函数等复杂表达式时请用括号包裹。
+- **小写/下划线标识符转换**：在 `gtsToTs` 与 Volar 转换中，凡匹配 `/^[a-z_]/` 的裸标识符（如 `hydro`、`perRound`、`_flag`）均会被转换为字符串字面量；其余标识符保留为变量引用。
+
+### 4. 快捷函数（`ShortcutFunction`）与直接函数（`DirectShortcutFunction`）
+
+- **表达式形式**：`:( expr )`（支持可选返回类型标注 `:<boolean>( expr )`）
+- **块语句形式**：`:{ stmts }`（同样支持 `:<void>{ stmts }`）
+- **快捷成员访问**：在快捷上下文中，`:ident` 解析为 `GTSShortcutArgumentExpression` 并转译为 `__gts_fnArg.ident`；在非快捷上下文中书写 `:ident` 会报错。
+- **直接函数体切换**：在 `NamedAttributeBlock` 内，一旦下一个 Token 为冒号 `:` 或属于 `specialIdentifiers`（见 `keywords.ts`，包含 JS 保留字、`strict` 保留字、`let`、`as`/`from`/`type`/`define` 等），块内剩余语句整体进入 `GTSDirectFunction`，编译为合成属性 `"~action"`。
+
+### 5. `as` 绑定修饰符
+
+- `as Name` / `as public Name` — 编译为模块导出 `export const Name = ...`
+- `as private Name` — 编译为局部 `const Name = ...`
+- `as protected Name` — 解析器可识别词法，但转换阶段明确抛出 `GtsTranspilerError("Protected bindings are not supported in this context.")`
+
+### 6. TypeScript 互操作约束（`erasableSyntaxOnly`）
+
+运行时管道会擦除所有 TypeScript 类型注解并直接生成 JS，因此 GTS 仅支持可无损擦除的 TS 语法，**不支持** `enum`、包含运行时语句的 `namespace`、构造参数属性修饰符、`import =` / `export =` 以及 `<T>expr` 风格的类型断言。

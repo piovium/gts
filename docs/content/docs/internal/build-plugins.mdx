@@ -1,0 +1,91 @@
+---
+title: 构建插件、CLI 与代码格式化
+description: 全平台构建插件 @gi-tcg/unplugin-gts、类型检查 CLI @gi-tcg/gtsc 与 Prettier 插件
+---
+
+GTS 提供统一的构建器插件、独立 CLI 类型检查器以及 Prettier 格式化插件，全面覆盖前端打包工具、Node.js/Bun 原生加载和 CI 类型校验。
+
+```interactive
+{ "widget": "config-builder", "title": "选择你的构建工具生成配置" }
+```
+
+## 1. 统一构建插件（`@gi-tcg/unplugin-gts`）
+
+基于 `unplugin` 实现，将所有 `.gts` 模块按最近的 `package.json` `gamingTs` 配置实时转译为标准 JavaScript 与 Source Map。
+
+### 导出子路径清单
+
+| 导入路径 | 适用工具 | 工作模式 |
+|---|---|---|
+| `@gi-tcg/unplugin-gts/vite` | Vite / Vitest | 异步 `resolveGtsConfig` |
+| `@gi-tcg/unplugin-gts/esbuild` | esbuild | 异步 `resolveGtsConfig` |
+| `@gi-tcg/unplugin-gts/rollup` | Rollup | 异步 `resolveGtsConfig` |
+| `@gi-tcg/unplugin-gts/rolldown` | Rolldown | 异步 `resolveGtsConfig` |
+| `@gi-tcg/unplugin-gts/webpack` | Webpack | 异步 `resolveGtsConfig` |
+| `@gi-tcg/unplugin-gts/rspack` | Rspack | 异步 `resolveGtsConfig` |
+| `@gi-tcg/unplugin-gts/bun` | Bun | 异步 `resolveGtsConfig` |
+| `@gi-tcg/unplugin-gts/bun/preload` | `bunfig.toml` 预加载脚本 | 自动注册 Bun 插件 |
+| `@gi-tcg/unplugin-gts/unloader` | `unloader`（Node.js loader） | 同步 `resolveGtsConfigSync`（需传入 `readFileFn`） |
+
+### 典型用法示例
+
+**Vite / Vitest（默认导出）：**
+
+```ts
+import { defineConfig } from "vitest/config";
+import gts from "@gi-tcg/unplugin-gts/vite";
+
+export default defineConfig({
+  plugins: [gts()],
+});
+```
+
+**Bun Preload（`bunfig.toml`）：**
+
+```toml
+preload = ["@gi-tcg/unplugin-gts/bun/preload"]
+```
+
+**Node.js Unloader（`node --import ./node_preload.ts`）：**
+
+```ts
+import { register } from "unloader";
+import gts from "@gi-tcg/unplugin-gts/unloader";
+import { readFileSync } from "node:fs";
+
+register({
+  plugins: [
+    gts({
+      readFileFn: readFileSync,
+    }),
+  ],
+});
+```
+
+## 2. 类型检查 CLI（`@gi-tcg/gtsc`）
+
+`gtsc` 基于 `@volar/typescript` 的 `runTsc` 封装，直接调用当前工作区安装的 `typescript/lib/tsc` 并注入 `createGtsLanguagePlugin(ts, { pathModule: path, typeCheckingOnly: true })`。
+
+```bash
+# 对全项目（含 .ts 与 .gts）执行类型检查
+pnpm exec gtsc --noEmit
+```
+
+由于开启了 `typeCheckingOnly: true`，`gtsc` 会跳过编辑器专属的属性名提示节点，大幅降低大规模卡牌库的类型检查耗时。
+
+## 3. 代码格式化（`@gi-tcg/prettier-plugin-gts`）
+
+`@gi-tcg/prettier-plugin-gts` 使用 `@gi-tcg/gts-transpiler` 的 `parseLoose` 解析 `.gts` 文件，结合 Prettier 内置的 `estree` 打印器处理常规 TypeScript 语法，并针对以下 GTS 节点提供专门格式化规则：
+
+- `GTSDefineStatement` / `GTSNamedAttributeDefinition` / `GTSAttributeBody` / `GTSNamedAttributeBlock`
+- `GTSPositionalAttributeList`（对位置列表中的箭头函数、对象字面量、`TSAsExpression` 自动补充必要括号）
+- `GTSDirectFunction`（过滤多余空语句保持代码块整洁）
+- `GTSShortcutFunctionExpression` / `GTSShortcutArgumentExpression` / `TSParenthesizedType`
+- 空属性块内悬空注释（dangling comments）的完整保留
+
+```js
+// prettier.config.mjs
+export default {
+  plugins: ["@gi-tcg/prettier-plugin-gts"],
+};
+```

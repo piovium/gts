@@ -1,166 +1,63 @@
 ---
 title: 嵌套 ViewModel
+description: 通过 AR.With 与子 VM parse() 构建任意深度的声明式嵌套结构
 ---
 
-GTS 的声明式语法支持任意深度的属性嵌套。每个嵌套块都由对应的子 ViewModel 处理，形成递归的解析树。
+GTS 支持任意深度的块级嵌套。每当一个属性带有 `{ ... }` 块时，父 ViewModel 的 Action 会收到对应的子 `View`，并委托给子 ViewModel 进行递归解析。
 
-## 嵌套模式
-
-```
-define character {          ← RootVM
-  id 1201;                  ← CharacterVM.id
-  skills Skill1 {           ← CharacterVM.skills → SkillVM
-    on enter {              ← SkillVM.on → TriggeredSkillVM
-      :damage(...);         ← [Action]
-    }
-  }
-}
-```
-
-## RootVM 的 Dispatch
-
-RootVM 通过属性名将 `define` 的根类型分发到子 VM：
-
-```ts
-// core/gts/vm_impl/index.ts
-
-const RootVM = defineViewModel(RootBuilder, (helper) => ({
-  character: helper.attribute<{ (): AR.With<typeof CharacterVM> }>(
-    (_, __, view) => {
-      const model = CharacterVM.parse(view);
-      registry.registerCharacter(model.getEntry());
-      return model;
-    },
-  ),
-  skill: helper.attribute<{ (): AR.With<typeof CharacterSkillVM> }>(
-    (_, __, view) => CharacterSkillVM.parse(view),
-  ),
-  status: helper.attribute<{ (): AR.With<typeof StatusVM> }>(
-    (_, __, view) => EntityVM("status").parse(view),
-  ),
-  // ...
-}));
-```
-
-## 子 VM 的 parse 调用
-
-每个子 VM 暴露 `parse(view)` 方法。父 VM 的 action 在收到 `namedView` 时调用子 VM 的 parse：
-
-```ts
-// 父 VM 属性定义
-skill: helper.attribute<{ (): AR.With<typeof CharacterSkillVM> }>(
-  (model, positionals, namedView) => {
-    // 处理 positionals（如 skills 列表）
-    const handles = positionals as CharacterSkillHandle[];
-    model.skillHandles = handles;
-
-    // 如果有嵌套块，由子 VM 处理
-    if (namedView) {
-      const skillModel = CharacterSkillVM.parse(namedView);
-      model.skills.push(skillModel);
-    }
-  },
-)
-```
-
-## `AR.With<VM>` 的作用
-
-类型签名中的 `AR.With<VM>` 告诉类型系统和 IDE：此属性打开一个子 ViewModel 块。IDE 据此提供代码补全。
-
-```ts
-// 父 VM
-helper.attribute<{
-  (): AR.With<typeof CharacterSkillVM>;
-}>(...)
-
-// IDE 知道 skill { ... } 大括号内
-// 可以使用 CharacterSkillVM 的属性
-```
-
-## 多态子 VM
-
-某些情况下，同一个属性名根据参数不同委托给不同的子 VM。例如实体类型：
-
-```ts
-// 根据参数创建不同的 EntityVM
-function EntityVM(type: "status" | "combatStatus" | "summon") {
-  return defineViewModel(EntityBuilder, (helper) => ({
-    // 所有实体类型共享的属性
-    id: helper.simpleAttribute()(function(id: number) {
-      this.id = id;
-    }),
-    hint: helper.simpleAttribute()(function(icon: ..., value: number) {
-      this.hint = { icon, value };
-    }),
-    // ...类型特定的属性
-    // status 和 combatStatus 有 duration，summon 没有，等
-  }), { type });
-}
-```
-
-在 RootVM 中：
-
-```ts
-status: helper.attribute<{ (): AR.With<StatusVM> }>(
-  (_, __, view) => EntityVM.parse(view, "status"),
-),
-combatStatus: helper.attribute<{ (): AR.With<CombatStatusVM> }>(
-  (_, __, view) => EntityVM.parse(view, "combatStatus"),
-),
-summon: helper.attribute<{ (): AR.With<SummonVM> }>(
-  (_, __, view) => EntityVM.parse(view, "summon"),
-),
-```
-
-## 将子 VM 作为 Binder
-
-当子 VM 的 `parse` 返回的 model 需要作为 `as Name` 导出值时：
-
-```ts
-character: helper.attribute<{
-  (): AR.With<typeof CharacterVM>;
-  as(): CharacterHandle;
-}>(
-  (_, __, view) => {
-    const model = CharacterVM.parse(view);
-    return model;
-  },
-  CharacterVM,  // 子 VM 作为 binder —— parse(view) 的返回值被收集
-);
-```
-
-当使用 `View` 对象直接构建 ViewModel 调用时，`parse` 返回的 Model 会被 binder 作为绑定值。
-
-## 嵌套深度没有限制
-
-GTS 不限制嵌套深度。实际的嵌套层级取决于游戏数据结构的需要。例如：
+## 嵌套调度结构
 
 ```
-define card {
-  technique {                ← CardVM.technique → TechniqueVM
-    target $.my.character;
-    skill {                  ← TechniqueVM.skill → SkillVM
-      on enter {             ← SkillVM.on → TriggeredSkillVM
-        :damage(...);        ← [Action]
+define card {            ← RootVM.card -> CardVM
+  technique {            ← CardVM.technique -> TechniqueVM
+    target $.my.active;
+    skill {              ← TechniqueVM.skill -> SkillVM
+      on enter {         ← SkillVM.on -> TriggeredSkillVM
+        :damage(...);    ← [~action]
       }
     }
   }
 }
 ```
 
-## 解析顺序
+## RootVM 顶层分发
 
-属性在 View 中的顺序决定了解析顺序。前一个属性设置的 model 值可以被后续属性读取：
+Root ViewModel 负责将 `define <rootAttr>` 的首层属性分发给对应的领域 ViewModel：
 
 ```ts
-// entity 中
-id 100;           // 先设置 id
-hint DamageType.Hydro, 1;
-on endPhase {
-  :damage(DamageType.Hydro, 1);
-}
+class RootVM extends defineViewModel(RootBuilder, (helper) => ({
+  character: helper.attribute<{
+    (): AR.With<CharacterVM, { varNames: never }>;
+  }>((_, __, named) => {
+    const character = CharacterVM.parse(named);
+    registered.push(character);
+  }, CharacterVM),
+
+  skill: helper.attribute<{
+    (): AR.With<SkillVM, { varNames: never }>;
+  }>((_, __, named) => {
+    const skill = SkillVM.parse(named, 0);
+    registered.push(skill);
+  }, SkillVM.bind(0)),
+
+  summon: helper.attribute<{
+    (): AR.With<EntityVM, { varNames: never }>;
+  }>((_, __, named) => {
+    const summon = EntityVM.parse(named, "summon");
+    registered.push(summon);
+  }, EntityVM.bind("summon")),
+})) {}
 ```
 
-因此 Model 类应当设计为可以增量构建——每个属性独立地设置一部分状态，最后由 `getEntry()` 统一产出。
+需要注意两个细节：
 
-> **完整的嵌套 ViewModel 实现**见 `genius-invokation/packages/core/src/gts/vm_impl/`。特别推荐阅读 `card.ts`（包含 `technique` → `skill` 的多层嵌套）、`technique.ts`（`skill` 子 VM）和 `entity_auxilary.ts`（小型辅助 VM）。
+1. **类型签名中写 `AR.With<ChildVM, InitMeta>`**：这告诉 Volar 类型管道，进入大括号后应切换为 `ChildVM` 的属性定义与初始 Meta。
+2. **多态构造函数参数**：如 `EntityVM` 构造函数接收 `"summon" | "status"`，在 Action 中直接调用 `EntityVM.parse(named, "summon")`，而在 Binder 位置使用 `EntityVM.bind("summon")` 即可无缝复用。
+
+## 可选嵌套块与渐进式解析
+
+并非所有支持嵌套块的属性都要求用户必须写出 `{ ... }`：例如 `usage 2;` 可以省略大括号，也可以写成 `usage 2 { name foo; };`。当源码未提供 `{ ... }` 时，运行时传入的 `named` View 内 `named["~node"].attributes` 为空数组 `[]`，依然可以安全调用 `VariableVM.parse(named)`（或先判断 `named["~node"].attributes.length > 0`）。
+
+## 按顺序增量构建
+
+View 中的属性严格按照源码书写顺序遍历执行。前置属性写入 Model 的状态（如 `id`、`since`）可以直接被后续属性或事件注册读取，因此推荐将 Model 类设计为增量收集字段的建造器。

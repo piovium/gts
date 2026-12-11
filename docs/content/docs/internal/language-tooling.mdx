@@ -1,0 +1,72 @@
+---
+title: 语言工具链与 IDE 支持
+description: 深入解析 GtsVirtualCode、Volar 类型生成器、espolar、LSP 服务、元素装饰器与 VS Code 扩展
+---
+
+GTS 通过 **Volar** 框架、定制的 TypeScript 类型生成管道、独立 LSP 服务、TSServer 插件与 VS Code 扩展，在编辑器中提供完整的 TypeScript 级别补全、悬停提示、签名帮助、跳转定义与语法着色。
+
+## 总体架构
+
+```
+┌──────────────────────────────────────────────────────────────────────┐
+│                       VS Code Extension (gamingts-vscode)            │
+│  ┌────────────────────┐ ┌────────────────────┐ ┌──────────────────┐  │
+│  │  LSP Client        │ │ Element Decoration │ │ TS Ext Patch     │  │
+│  │  (extension.ts)    │ │ (language-client-  │ │ (patch.ts)       │  │
+│  │  + Prettier Fmt    │ │  code)             │ │                  │  │
+│  └─────────┬──────────┘ └────────────────────┘ └────────┬─────────┘  │
+└────────────┼────────────────────────────────────────────┼────────────┘
+             ▼                                            ▼
+┌─────────────────────────────────┐         ┌──────────────────────────┐
+│ @gi-tcg/gts-language-server     │         │ ts-language-service-     │
+│ (node.ts / browser.ts)          │         │ plugin (CJS in TSServer) │
+│  ├─ volar-service-typescript    │         └────────────┬─────────────┘
+│  ├─ Diagnostics (GTS errors)    │                      │
+│  ├─ Completion (":" -> ".")     │                      │
+│  ├─ Semantic Tokens (italic)    │                      │
+│  └─ CodeLens (directAction)     │                      │
+└────────────┬────────────────────┘                      │
+             └──────────────────┬────────────────────────┘
+                                ▼
+               ┌────────────────────────────────┐
+               │ @gi-tcg/gts-language-plugin    │
+               │  └─ GtsVirtualCode             │
+               │      (transpileForVolar)       │
+               └────────────────────────────────┘
+```
+
+## 1. Volar 语言插件（`@gi-tcg/gts-language-plugin`）
+
+`createGtsLanguagePlugin(ts, inlineConfig)` 实现了 `@volar/language-core` 的 `LanguagePlugin`：
+
+- 识别 `.gts` 扩展名并映射为 `languageId = "gaming-ts"`。
+- 读取最近 `package.json`（使用 `resolveGtsConfigSync`）确定 `providerImportSource` 与 `runtimeImportSource`。
+- 通过 `GtsVirtualCode` 调用 `transpileForVolar(source, filename, { ...resolvedConfig, typeCheckingOnly })`：
+  - 若 `typeCheckingOnly: true`（由 `gtsc` 使用），省略编辑器专用的属性名提示节点以加快类型检查速度。
+  - 若解析抛出 `GtsTranspilerError`，会生成一个与源码每行空格对齐的空白虚拟文档，并保留错误位置映射，保证 Language Server 不崩溃且能在精确位置标红。
+
+## 2. Volar 类型管道（`src/transform/volar/`）
+
+`transpileForVolar` 的工作机制不同于运行时转译，它直接构造供 TypeScript 检查的虚拟类型代码：
+
+- **`gtsToTypingsWalker`（`volar/walker.ts`）**：维护 `vmDefTypeIdStack`、`metaTypeIdStack`、`finalMetaTypeIdStack` 与 `attrsOfCurrentVm` 栈，为每个属性生成作用域类型变量、绑定返回值类型（`as` 导出）以及 `mergeMeta` 合并逻辑。
+- **`GTSAttributeNameHintStatement`**：在 `{` 之后与每个 `;` 之后的空白区域插入合成提示节点，打印为 `__gts_attr_obj.  ;` 并与源码空白区建立 mapping，使用户在块内空白处按下触发键即可补全可用属性名。
+- **`applyReplacements`（`volar/replacements.ts`）**：先由 walker 发出占位标记模板 `` __gts_replacement_tag`{...}` ``，经 `espolar` 打印出源码与 `CodeMapping[]` 后，再将占位模板展开为复杂的 TypeScript 类型推导与 `required` 属性校验代码（如 `__rans.Expected extends __rans.Collected`），并同步修正所有 `CodeMapping` 的生成偏移量。
+- **自动导入定位（`volar/content_start.ts`）**：在生成的导入后插入分隔空语句 `0;` / `;`，并结合 `getContentStartOffset()` 跳过文件开头的 `#!` 与版权声明注释，使 TSServer 自动导入能精准插入到用户代码顶部而非隐藏的系统导入之后。
+- **`espolar` 打印器**：直接把 ESTree 节点输出为虚拟 `.ts` 代码与 Volar `CodeMapping[]`，无需再经历 SourceMap VLQ 编解码。
+
+## 3. Language Server（`@gi-tcg/gts-language-server`）
+
+同时提供 `./node`（带文件监听 `file_watcher.ts` 与 CLI `gts-language-server`）和 `./browser`（结合 `@zenfs/core` 内存文件系统，可用于纯前端 Monaco Workbench）两个入口，内置 5 个协作服务：
+
+1. **TypeScript Service** — 包装 `volar-service-typescript`，额外将**空格 `" "`** 注册为 Signature Help 触发字符（匹配 `id 1201` 语法），并声明语义修饰符 `gtsAttribute`。
+2. **Diagnostics Service** — 将 `GtsVirtualCode.errors` 中的 `GtsTranspilerError` 转换为 0-based LSP 诊断信息。
+3. **Completion Service** — 拦截 `:` 触发的补全请求并透传为 `.` 触发上下文成员补全，同时过滤掉所有 `__gts_*` 内部生成符号。
+4. **Semantic Token Service** — 为属于 GTS 属性名的映射附加 `gtsAttribute` 修饰符（VS Code 默认映射为斜体 `emphasis`）。
+5. **CodeLens Service** — 在直接快捷函数体上方展示清晰的分界提示。
+
+## 4. VS Code 扩展与配套插件
+
+- **`@gi-tcg/gts-typescript-language-service-plugin`**：CJS 格式的 TSServer 插件，使普通 `.ts` 文件（或 `tsconfig.json` 中配置了该插件的项目）能够正确解析对 `.gts` 文件的导入与类型推导。**注意：当前暂不支持原生 TS7 / Tsgo。**
+- **`@gi-tcg/gts-language-client-code`**：为 VS Code 编辑器提供 7 种元素关键字（`pyro`、`hydro`、`electro`、`cryo`、`anemo`、`geo`、`dendro`）的实时色彩高亮与内联元素 SVG 图标装饰（`registerDecorations`）。
+- **`gamingts-vscode`**：集成了 LSP 客户端、TextMate 语法（`syntaxes/GamingTS.tmLanguage.json`）、`package.json` `gamingTs` 字段校验 Schema、`@gi-tcg/prettier-plugin-gts` 格式化器以及内置 TS 扩展补丁（`patch.ts`）。

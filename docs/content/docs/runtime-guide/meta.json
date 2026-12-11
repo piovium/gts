@@ -1,16 +1,17 @@
 {
   "title": "运行时指南",
-  "root": true,
+  "description": "基于 @gi-tcg/gts-runtime 构建领域 ViewModel、Meta 类型重写与自定义 Provider",
+  "icon": "layers",
   "pages": [
     "index",
     "mvvm-architecture",
     "view-model",
+    "simple-and-action-vm",
     "actions-binders",
     "meta-rewriting",
-    "transpilation-output",
-    "provider-pattern",
-    "custom-attributes",
     "nested-view-models",
-    "binding-mechanism"
+    "binding-mechanism",
+    "transpilation-output",
+    "provider-pattern"
   ]
 }
