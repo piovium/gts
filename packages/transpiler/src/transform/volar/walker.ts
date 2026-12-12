@@ -86,7 +86,8 @@ export interface TypingTranspileState extends TranspileState {
   /** Extra mappings, the generated range will be found by the needle after replacement */
   extraMappings: {
     sourceOffset: number;
-    length: number;
+    sourceLength: number;
+    lengths: number[];
     generatedNeedle: string;
   }[];
   /** Character offset after hashbang and file-scope leading comments */
@@ -470,10 +471,15 @@ export const gtsToTypingsWalker: Visitors<Node, TypingTranspileState> = {
       // If the `obj.name` is not callable, the error squiggle begins from `obj` not `name`
       // Add a diagnostic-only mapping from the `name` to a call starting from `obj.`
       // This should be unique since each attribute decl generates a new obj name
+      // If the `obj.name` is callable but incompatible `this`, the error squiggle
+      // only covers `obj`. Add an extra generated length for that.
+      const sourceLength = name.range[1] - name.range[0];
+      const generatedNeedle = `${lhsId.name}${name.type === "Literal" ? `[` : `.`}`;
       state.extraMappings.push({
         sourceOffset: name.range[0],
-        length: name.range[1] - name.range[0],
-        generatedNeedle: `${lhsId.name}${name.type === "Literal" ? `[` : `.`}`,
+        sourceLength,
+        lengths: [generatedNeedle.length, lhsId.name.length],
+        generatedNeedle,
       });
       state.namedAttributeCalleeLParenRange.set(callee, {
         start: name.range[1],
@@ -574,9 +580,12 @@ export const gtsToTypingsWalker: Visitors<Node, TypingTranspileState> = {
       const { lhsId } = enterAttr(state, attrName);
       const actionNotExistsReplacementStr = `${lhsId.name}[${attrName}]`;
       if (node.directAction.range) {
+        const sourceLength =
+          node.directAction.range[1] - node.directAction.range[0];
         state.extraMappings.push({
           sourceOffset: node.directAction.range[0],
-          length: node.directAction.range[1] - node.directAction.range[0],
+          sourceLength,
+          lengths: [actionNotExistsReplacementStr.length, lhsId.name.length],
           generatedNeedle: actionNotExistsReplacementStr,
         });
         state.directActionStubRange.set(stubStatement.expression, {

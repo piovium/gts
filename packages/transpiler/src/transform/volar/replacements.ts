@@ -124,7 +124,8 @@ export function applyReplacements(
         if (payload.errorRange) {
           state.extraMappings.push({
             sourceOffset: payload.errorRange[0],
-            length,
+            sourceLength: length,
+            lengths: [needleString.length],
             generatedNeedle: needleString,
           });
         }

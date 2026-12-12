@@ -97,18 +97,17 @@ export function transformForVolar(
   code = applyReplacements(state, code, mappings);
   for (const extraMapping of state.extraMappings) {
     const genOffset = code.indexOf(extraMapping.generatedNeedle);
-    mappings.push({
-      sourceOffsets: [
-        extraMapping.sourceOffset,
-        extraMapping.sourceOffset + extraMapping.length,
-      ],
-      lengths: [0, 0],
-      generatedOffsets: [
-        genOffset,
-        genOffset + extraMapping.generatedNeedle.length,
-      ],
-      data: VERIFICATION_ONLY_MAPPING_DATA,
-    });
+    for (const length of extraMapping.lengths) {
+      mappings.push({
+        sourceOffsets: [
+          extraMapping.sourceOffset,
+          extraMapping.sourceOffset + extraMapping.sourceLength,
+        ],
+        lengths: [0, 0],
+        generatedOffsets: [genOffset, genOffset + length],
+        data: VERIFICATION_ONLY_MAPPING_DATA,
+      });
+    }
   }
   return {
     code,
