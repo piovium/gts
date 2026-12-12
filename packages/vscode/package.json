@@ -31,7 +31,7 @@
   },
   "scripts": {
     "build": "tsdown",
-    "pack": "rimraf temp && pnpm pack --pack-destination temp/ && tar -xzf temp/*.tgz -C temp/ && cd temp/package && npm install --omit=dev && vsce package"
+    "pack": "npm_config_prefer_online=true rimraf temp && pnpm pack --pack-destination temp/ && tar -xzf temp/*.tgz -C temp/ && cd temp/package && npm install --omit=dev && vsce package"
   },
   "dependencies": {
     "@gi-tcg/gts-typescript-language-service-plugin": "workspace:*"
