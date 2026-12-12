@@ -8,7 +8,7 @@
     "url": "https://github.com/piovium/gts.git",
     "directory": "packages/vscode"
   },
-  "icon": "assets/icon.webp",
+  "icon": "assets/icon.png",
   "categories": [
     "Programming Languages"
   ],
