@@ -20,7 +20,6 @@
     "@types/vscode": "^1.120.0"
   },
   "dependencies": {
-    "@gi-tcg/gts-transpiler": "workspace:*",
     "remeda": "^2.39.0"
   }
 }

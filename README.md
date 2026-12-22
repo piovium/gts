@@ -52,3 +52,27 @@ define summon {
   }
 }
 ```
+
+## Editors using LSP
+
+Run `gts-language-server --stdio --ts7` from a trusted project with TypeScript
+7.1+ and `@gi-tcg/gts-content-mapper` installed. Add the mapper to the top level
+of your `tsconfig.json`.
+
+```json
+{
+  "contentMappers": [{ "package": "@gi-tcg/gts-content-mapper" }],
+  "include": ["src/**/*.ts", "src/**/*.gts"]
+}
+```
+
+Use `gaming-ts` for `.gts` and attach related TypeScript files to the same
+server. Set `initializationOptions.runExternalCode` to `true` only if you trust
+the configured mapper. The server combines TypeScript results with GTS
+semantic tokens and `~action` CodeLens. Themes can style the `gtsAttribute`
+modifier.
+
+For GTS highlighting, CodeLens and parser diagnostics without a TypeScript
+project, use `gts-language-server --stdio --gts-only`. The original
+`gts-language-server --stdio` mode still uses TypeScript 6 and requires
+`initializationOptions.typescript.tsdk`.

@@ -6,14 +6,14 @@
 
 ## 接入状态
 
-**CLI、桌面编辑器和浏览器 Monaco 共用一个 GTS content mapper。** Node 通过 stdio 提供 mapper，浏览器通过 `ts-browser-content-mapper` 在 Worker 内注册同一套协议方法。两端都由 TS 7.1 负责项目解析、类型检查和原文位置映射。先在 web 示例中提供可选的 TS 7 Worker，验收通过前保留 TS 6 + Volar 2 作为默认实现。Volar 3 可以单独评估。
+**CLI、桌面编辑器和浏览器 Monaco 共用一个 GTS content mapper。** Node 通过 stdio 提供 mapper，浏览器通过 `ts-browser-content-mapper` 在 Worker 内注册同一套协议方法。两端都由 TS 7.1 负责项目解析、类型检查和原文位置映射。先在 web 示例中提供可选的 TS 7 Worker，验收通过前保留 TS 6 + Volar 2 作为默认实现。TS 7 路径由 Volar 3 提供 GTS 专属服务，桌面 stdio 和浏览器 Worker 共用同一套 LSP 合并逻辑。
 
 | 目标 | 入口 | 已验证的边界 |
 | --- | --- | --- |
 | CI 类型检查 | 项目安装 mapper，运行 `pnpm exec tsc --noEmit --runExternalCode` | 实测 `.gts` 属性报错、TS 导入方报错和成功退出 |
-| VS Code 桌面 | TS 7 扩展注册 mapper，GTS 扩展提供 DSL 增强 | 已在隔离的 Extension Host 验证原生扩展激活和 `~action` CodeLens，工作区授权和完整编辑流程待验 |
+| VS Code 桌面 | TS 7 扩展注册 mapper，Volar 3 通过 IPC 提供 DSL 增强 | 已在隔离的 Extension Host 验证原生扩展激活和 `~action` CodeLens，工作区授权和完整编辑流程待验 |
 | [浏览器 Monaco](#浏览器与-monaco) | Monaco Language Client 连接专用 Worker，在 WASI 中运行 TS 7.1 LSP | 正式示例已在 Chromium 断网后通过诊断、补全、增量编辑、F12、跨文件重命名与撤销，另测了 WASM 加载失败回退 |
-| Zed 等 | 先直连原生 LSP，再按需提供统一的 LSP 代理 | stdio 客户端已测，未在 Zed 实机验证 |
+| Zed 等 | 使用 `gts-language-server --stdio --ts7` | stdio 客户端已测，未在 Zed 实机验证 |
 | 可选 DTS | 使用原生声明输出，让 provider 导出公共句柄类型 | 普通导出通过，角色样例修正 provider 后通过 |
 
 Monaco 按纯前端部署设计，静态资源加载完成后，源码和语言服务均留在浏览器。若已有远程工作区，可另用 WebSocket 接入下文的桌面 LSP 代理。
@@ -42,8 +42,8 @@ pnpm --filter web dev
 ## 版本选择依据
 
 - [TS 7.1 发布说明](https://devblogs.microsoft.com/typescript/announcing-typescript-7-1/)和[官方接入说明](https://www.typescriptlang.org/docs/handbook/content-mappers/introduction.html)确认 CLI 与语言服务器共用 content mapper。7.1.2 的 `typescript` 根入口只提供版本信息。[gtsc 的 TS 6 分支](../../packages/tsc/src/index.ts) 依赖 `typescript/lib/tsc` 与 Volar 的 `runTsc`，[TS 插件](../../packages/typescript-language-service-plugin/src/index.ts)依赖旧 tsserver API。两者都不能靠放宽 peer 范围升级。TS 7.0 也没有这条 7.1 接入路径。
-- 本仓库锁定 Volar 2.4.27，查询时 `@volar/language-core` 和 `@volar/language-server` 的 latest 为 2.4.34，next 为 3.0.0-alpha.1。[Volar v3](https://github.com/volarjs/volar.js/tree/v3.0.0-alpha.1/packages) 已移除 [@volar/typescript](https://github.com/volarjs/volar.js/commit/0d365b7)、[服务端 TS project](https://github.com/volarjs/volar.js/commit/c893a22) 和 [Monaco TS worker](https://github.com/volarjs/volar.js/commit/04f374e)。因此升级 Volar 无法接管原来由 TS 6 提供的语义服务。
-- Volar 3 的价值在于[与 TS 7.1 对齐的 SpanMap](https://github.com/volarjs/volar.js/commit/83b9422)、虚拟文档和服务组合。若 DSL 独立服务增长，再考虑 `createSimpleProject`。桌面和浏览器的 TS LSP 结果都已使用原文坐标，不能再次套映射。
+- TS 6 路径锁定 Volar 2.4.27，TS 7 路径通过包别名引入 3.0.0-alpha.1。最初查询时 `@volar/language-core` 和 `@volar/language-server` 的 latest 为 2.4.34，next 为 3.0.0-alpha.1。[Volar v3](https://github.com/volarjs/volar.js/tree/v3.0.0-alpha.1/packages) 已移除 [@volar/typescript](https://github.com/volarjs/volar.js/commit/0d365b7)、[服务端 TS project](https://github.com/volarjs/volar.js/commit/c893a22) 和 [Monaco TS worker](https://github.com/volarjs/volar.js/commit/04f374e)。因此升级 Volar 无法接管原来由 TS 6 提供的语义服务。
+- Volar 3 的价值在于[与 TS 7.1 对齐的 SpanMap](https://github.com/volarjs/volar.js/commit/83b9422)、虚拟文档和服务组合。独立服务使用 `createSimpleProject([])`，合并服务使用 `createLanguageService`，两者都直接处理 GTS 原文。桌面和浏览器的 TS LSP 结果都已使用原文坐标，不能再次套映射。
 - 不把 `typescript-native-bridge` 作为主线。它主要为旧 JS Compiler API 提速，仍要维护旧宿主，也不能替代浏览器 Worker 或跨编辑器接入。
 
 ## 早期协议实验与复现条件
@@ -158,19 +158,25 @@ export { Barbara };
 
 ### VS Code
 
-[扩展入口](../../packages/vscode/src/extension.ts)先检查工作区信任，再选择后端。未受信任时跳过语义服务。旧版的 [TypeScript 扩展补丁](../../packages/vscode/src/patch.ts) 和 Volar 客户端仅在 TS 6 路径执行。
+[扩展入口](../../packages/vscode/src/extension.ts)先检查工作区信任，再选择后端。未受信任时跳过语义服务。旧版的 [TypeScript 扩展补丁](../../packages/vscode/src/patch.ts)仅在 TS 6 路径执行。
 
 - 启用 `TypeScriptTeam.native-preview` 的 `js/ts.experimental.useTsgo`，保留 `js/ts.contentMappers.enabled`。[原生入口](../../packages/vscode/src/native.ts)调用 `registerContentMappers` 注册 `.gts`。配置项目在标准 `tsconfig.json` 中声明 mapper，推断项目使用扩展自带的 `dist/mapper.js`。外部代码授权由原生扩展管理。
-- [共享客户端功能](../../packages/language-client-code/src/ts7.ts)按文档版本缓存装饰，处理属性、裸字符串、`~action` CodeLens、冒号补全和空格签名触发。桌面和 Monaco 各自在 GTS 的补全响应中过滤内部名称，保留 resolve 数据。TS 返回的坐标直接用于原文。
+- [Volar 3 服务](../../packages/language-server/src/dsl.ts)通过 IPC 提供 `~action` CodeLens 和语义标记。原生扩展管理 TS 的高亮图例，GTS 客户端单独请求额外标记并[渲染样式](../../packages/language-client-code/src/ts7.ts)，避免两个高亮提供者互相覆盖。客户端保留键入触发和原生扩展补全中间件，无需解析 GTS。
 - 隔离的 Extension Host 已验证原生扩展激活、GamingTS 文档识别和 `~action` CodeLens。在未受信任的测试工作区，扩展识别语言并跳过语义服务。仍需在实际授权项目中验证跨文件操作、键入触发和 Prettier。
 
 ### 其他编辑器与完整 Language Server
 
-实测以 `tsc --lsp --stdio` 启动，在客户端发送 `initialize` 时设置 `initializationOptions.runExternalCode: true`，然后发送 `initialized` 和两份 `didOpen`。未设置时该测试客户端收到 TS18068。此开关允许执行外部代码，只能在用户信任工作区和配置的 mapper 后传入。不要将 CLI 的 `--runExternalCode` 拼接到 LSP 子命令。
+在项目目录启动 [gts-language-server](../../packages/language-server/bin/gts-language-server.js)。客户端将 `.gts` 识别为 `gaming-ts`，使用 UTF-16 坐标。
 
-- 首先提供直接连接示例。让客户端把 `.gts` 与相关 TS/JS 文档交给同一服务，支持未保存的跨文件状态。处理配置请求、动态注册和诊断，避免另一 TS 服务重复接管文档。Zed 可通过[语言扩展](https://zed.dev/docs/extensions/languages)定义后缀、语法和启动配置。
-- 若要求与 VS Code 同等的 DSL 功能，让已有 `gts-language-server --stdio` 在 TS 7 模式下启动一个原生 LSP 子进程。对外只暴露一个 LSP 端点，透传普通请求和服务端反向请求，合并静态与动态触发字符，处理取消、诊断、进程退出和重启。只对 GTS 请求补充共享的 DSL 功能。测试 `:` 能否在映射后的成员访问位置用手动触发完成补全，再决定是否需重写请求上下文。避免二次映射 WorkspaceEdit。
-- TS 6 路径继续用 [Node Volar server](../../packages/language-server/src/node.ts)。对非 VS Code 客户端，须为目前必填的 `initializationOptions.typescript.tsdk` 补上项目内解析和明确错误提示。
+| 启动命令 | 使用场景 |
+| --- | --- |
+| `gts-language-server --stdio --ts7` | 项目安装 TypeScript 7.1+ 和 mapper。在同一连接打开 GTS 和相关 TS/JS 文件，支持跨文件编辑 |
+| `gts-language-server --stdio --gts-only` | 仅启用 Volar 3。提供属性和裸字符串高亮、隐式 action CodeLens、转译错误，无需 TS SDK |
+| `gts-language-server --stdio` | 原有 TS 6 + Volar 2 服务，传入 `initializationOptions.typescript.tsdk` |
+
+TS 7 模式从工作目录解析项目中的 TypeScript 并启动 `tsc --lsp --stdio`。只在信任项目编译器和 mapper 时使用，并由客户端显式设置 `initializationOptions.runExternalCode: true`。服务不会开启外部代码执行权限。项目的 `tsconfig.json` 仍需声明 `contentMappers`。不要另起一份 TS 服务同时接管这些文档。
+
+[合并逻辑](../../packages/language-server/src/ts7.ts)保留 TS 的图例索引，追加 GTS 标记和修饰符，合并全文与范围请求。主题可为 `*.gtsAttribute` 配置斜体。冒号与空格分别触发补全和签名，TS 的跳转和编辑坐标直接透传。合并模式下由 mapper 统一报告转译错误，避免重复诊断。独立模式由 [GTS 服务插件](../../packages/language-server/src/ts7/plugin.ts) 报告相同错误。[stdio 测试](../../packages/language-server/__tests__/stdio.test.ts)覆盖两种模式。
 
 ### 浏览器与 Monaco
 
@@ -195,16 +201,16 @@ export { Barbara };
 
 [工作区](../../examples/web/src/workspace.ts)把 `examples/local/test.gts` 作为 `example.gts`，同时提供其依赖 `test2.gts`、`enums.ts`、导入 `Barbara` 的 `consumer.ts` 和 provider 声明。Monaco、文件系统和 Worker 使用相同路径。`/workspace/tsconfig.json` 把 provider 和 runtime 写入顶层 `contentMappers[].options`。
 
-- [TS 7 Worker](../../examples/web/src/ts7.worker.ts) 通过 `createLanguageServer` 加载宿主配套的 `tsc.wasm`，只注册随应用打包的 [GTS 浏览器 mapper](../../packages/content-mapper/src/browser.ts)。控制端口单独报告就绪、故障和保存事件，主通道留给 LSP。
+- [TS 7 Worker](../../examples/web/src/ts7.worker.ts) 通过 `createLanguageServer` 加载宿主配套的 `tsc.wasm`，只注册随应用打包的 [GTS 浏览器 mapper](../../packages/content-mapper/src/browser.ts)。Worker 内通过 `createTs7Bridge` 组合原生 LSP 与 Volar 3。控制端口单独报告就绪、故障和保存事件，主通道留给 LSP。
 - [客户端](../../examples/web/src/client.ts)等待 Worker 就绪再启动 `LanguageClientWrapper`。TS 7 的静态 selector 覆盖 `gaming-ts` 和 `typescript`。只关闭文档同步的动态注册，避免同一版本发送两条 `didChange`，造成重复应用增量和 TS18069。保存时通过 `server.updateFiles` 同步文件。
 - [编辑器](../../examples/web/src/editor.ts)使用文件系统 overlay 和 `openEditorFunc` 实现跨文件跳转。批量编辑服务把 F2 的多文件编辑放入同一个撤销操作。默认编辑服务只撤销当前文件。
 - [Vite 配置](../../examples/web/vite.config.ts)把 TS 6 SDK 和 lib 声明部署在同源的 `ts6/` 目录。默认路径不下载 WASM。TS 7 启动失败时销毁旧客户端和 Worker，用现有 model 启动本地 TS 6。WASM 原始大小 52,692,261 字节，部署时建议配置压缩、缓存和 `application/wasm`。
 
-[Playwright 回归](../../examples/web/tests/browser.mjs)在生产页面加载完成后断网，验证属性补全、空格后弹出 `health(value: number)`、冒号后列出 `damage`、错误出现与消失、跨文件 F12、F2、一次撤销两份修改，以及每个 URI 的每个版本只同步一次。触发命令要等到光标移动和 `didChange` 发送后执行，并校验文档版本和光标。另测默认 TS 6 和 WASM 请求返回 503 后回退，确认回退后诊断仍能更新。断网编辑前已加载 TS 7 资源，未预缓存的 TS 6 资源仍需要网络或本地服务器。
+[Playwright 回归](../../examples/web/tests/browser.mjs)在生产页面加载完成后断网，验证属性补全、空格后弹出 `health(value: number)`、冒号后列出 `damage`、错误出现与消失、跨文件 F12、F2、一次撤销两份修改，以及每个 URI 的每个版本只同步一次。冒号和空格通过服务端声明的 LSP 触发字符工作。另测默认 TS 6 和 WASM 请求返回 503 后回退，确认回退后诊断仍能更新。断网编辑前已加载 TS 7 资源，未预缓存的 TS 6 资源仍需要网络或本地服务器。
 
 ## 后续验收
 
 1. **映射。** [原生 CLI 测试](../../packages/content-mapper/__tests__/mapper.test.ts)已覆盖超过 4 MiB 的文件。继续验证自动导入和缺失参数，比较真实数据在 TS 6 与 TS 7 下的诊断码和原文区间。保留[现有 Volar 补丁](../../patches/@volar__typescript.patch)。
 2. **项目与发布。** 验证跨包配置、新建嵌套包、watch、增量构建、项目引用和声明消费。上游发布后再替换本地依赖。
-3. **编辑器。** 在已授权的 VS Code 工作区回放打开、修改、跳转、重命名、撤销和取消，核对禁用 mapper 时的表现及 Prettier。按其他客户端的需求评估 LSP 代理。
+3. **编辑器。** 在已授权的 VS Code 工作区回放打开、修改、跳转、重命名、撤销和取消，核对禁用 mapper 时的表现及 Prettier。补测 Zed 和 Neovim 的客户端配置。
 4. **浏览器。** 补测补全详情、自动导入、外部文件更新与删除、运行中故障和重复销毁。用完整示例比较两个 Worker 的冷启动、缓存启动、连续编辑延迟和峰值内存，再决定是否切换默认后端。

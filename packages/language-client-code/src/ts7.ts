@@ -1,61 +1,58 @@
-import { projectGts, type ProjectionDecoration } from "@gi-tcg/gts-transpiler";
 import type * as vscode from "vscode";
 
-export function isPublicCompletion(label: string): boolean {
-  return (
-    !label.startsWith("__gts_") &&
-    !label.startsWith("~") &&
-    label !== "ωAttrNameHint"
-  );
+interface Tokens {
+  data: number[];
+  tokenTypes: string[];
+  tokenModifiers: string[];
 }
 
-// Content mapper metadata is local to the TS process. Keep one projection
-// per open document version for the GTS-only UI, independent of LSP edits.
-export function registerTs7Features(api: typeof vscode): vscode.Disposable[] {
-  const cache = new WeakMap<
-    vscode.TextDocument,
-    {
-      version: number;
-      decorations: ProjectionDecoration[];
-    }
-  >();
-  function decorations(document: vscode.TextDocument) {
-    const entry = cache.get(document);
-    if (entry?.version === document.version) return entry.decorations;
-    let result: ProjectionDecoration[] = [];
-    try {
-      result = projectGts(document.getText(), document.fileName, {
-        typeCheckingOnly: false,
-      }).decorations;
-    } catch {
-      // Syntax errors while typing are reported through the mapper.
-    }
-    cache.set(document, { version: document.version, decorations: result });
-    return result;
-  }
+// Native Preview already owns VS Code's semantic token provider. Render the
+// extra styles from the GTS server without replacing the native classifications.
+export function registerTs7Features(
+  api: typeof vscode,
+  requestTokens: (uri: string) => Promise<Tokens>,
+): vscode.Disposable[] {
   const attributes = api.window.createTextEditorDecorationType({
     fontStyle: "italic",
   });
   const literals = api.window.createTextEditorDecorationType({
     color: new api.ThemeColor("symbolIcon.stringForeground"),
   });
-  const range = (doc: vscode.TextDocument, item: ProjectionDecoration) =>
-    new api.Range(doc.positionAt(item.start), doc.positionAt(item.end));
+  let disposed = false;
+  async function render(editor: vscode.TextEditor) {
+    const doc = editor.document;
+    const version = doc.version;
+    const { data, tokenTypes, tokenModifiers } = await requestTokens(
+      doc.uri.toString(),
+    );
+    if (
+      disposed ||
+      doc.isClosed ||
+      version !== doc.version ||
+      !api.window.visibleTextEditors.includes(editor)
+    )
+      return;
+    const italic: vscode.Range[] = [];
+    const strings: vscode.Range[] = [];
+    let line = 0;
+    let column = 0;
+    const modifier = tokenModifiers.indexOf("gtsAttribute");
+    for (let i = 0; i < data.length; i += 5) {
+      line += data[i];
+      column = (data[i] ? 0 : column) + data[i + 1];
+      const range = new api.Range(line, column, line, column + data[i + 2]);
+      if (modifier >= 0 && data[i + 4] & (1 << modifier)) italic.push(range);
+      else if (tokenTypes[data[i + 3]] === "string") strings.push(range);
+    }
+    editor.setDecorations(attributes, italic);
+    editor.setDecorations(literals, strings);
+  }
   function update() {
     for (const editor of api.window.visibleTextEditors) {
-      const doc = editor.document;
-      if (doc.languageId !== "gaming-ts") continue;
-      const data = decorations(doc);
-      editor.setDecorations(
-        attributes,
-        data.filter((d) => d.kind === "gtsAttribute").map((d) => range(doc, d)),
-      );
-      editor.setDecorations(
-        literals,
-        data
-          .filter((d) => d.kind === "literalFromId")
-          .map((d) => range(doc, d)),
-      );
+      if (editor.document.languageId === "gaming-ts")
+        void render(editor).catch((error) => {
+          if (!disposed) console.error(error);
+        });
     }
   }
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -64,22 +61,14 @@ export function registerTs7Features(api: typeof vscode): vscode.Disposable[] {
   return [
     attributes,
     literals,
-    { dispose: () => clearTimeout(timer) },
+    {
+      dispose: () => {
+        disposed = true;
+        clearTimeout(timer);
+      },
+    },
     { dispose: () => clearTimeout(trigger) },
     api.window.onDidChangeVisibleTextEditors(update),
-    api.languages.registerCodeLensProvider("gaming-ts", {
-      provideCodeLenses(doc) {
-        return decorations(doc)
-          .filter((d) => d.kind === "directActionStub")
-          .map(
-            (d) =>
-              new api.CodeLens(range(doc, d), {
-                title: "~action",
-                command: "",
-              }),
-          );
-      },
-    }),
     api.workspace.onDidChangeTextDocument(({ document, contentChanges }) => {
       if (document.languageId !== "gaming-ts") return;
       clearTimeout(timer);
@@ -98,7 +87,7 @@ export function registerTs7Features(api: typeof vscode): vscode.Disposable[] {
       const shortcut = change.text === ":";
       if (shortcut ? /[\w"']$/.test(prefix) : !/^\s*[\w$]+$/.test(prefix))
         return;
-      // Monaco fires the change before moving the caret and sending didChange.
+      // VS Code fires the change before moving the caret and sending didChange.
       const version = document.version;
       const caret = change.range.start.translate(0, 1);
       clearTimeout(trigger);

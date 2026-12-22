@@ -14,9 +14,6 @@ export async function startClient(
   ts7: boolean,
   status: HTMLElement,
 ): Promise<() => Promise<void>> {
-  const features = ts7
-    ? await import("@gi-tcg/gts-language-client-code/ts7")
-    : undefined;
   const worker = ts7
     ? new Worker(new URL("./ts7.worker.ts", import.meta.url), {
         type: "module",
@@ -37,21 +34,6 @@ export async function startClient(
       },
     },
     clientOptions: {
-      middleware: features && {
-        async provideCompletionItem(document, position, context, token, next) {
-          const result = await next(document, position, context, token);
-          if (document.languageId !== "gaming-ts" || !result) return result;
-          const items = (Array.isArray(result) ? result : result.items).filter(
-            ({ label }) =>
-              features.isPublicCompletion(
-                typeof label === "string" ? label : label.label,
-              ),
-          );
-          if (Array.isArray(result)) return items;
-          result.items = items;
-          return result;
-        },
-      },
       documentSelector: ts7 ? ["gaming-ts", "typescript"] : ["gaming-ts"],
       workspaceFolder: {
         index: 0,
@@ -83,7 +65,7 @@ export async function startClient(
       : [],
   };
   const client = new LanguageClientWrapper(config);
-  const subscriptions = features?.registerTs7Features(vscode) ?? [];
+  const subscriptions: vscode.Disposable[] = [];
   let disposed = false;
   const stop = async () => {
     if (disposed) return;

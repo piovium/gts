@@ -1,3 +1,4 @@
+import { createTs7Bridge } from "@gi-tcg/gts-language-server/ts7";
 import { createLanguageServer } from "@gytx-ai-slops/ts-browser-content-mapper";
 import wasm from "@gytx-ai-slops/ts-browser-content-mapper/tsc.wasm?url";
 import mapper from "@gi-tcg/gts-content-mapper/browser";
@@ -9,16 +10,20 @@ self.onmessage = async ({ ports: [control] }) => {
   const fail = (error: unknown) =>
     control.postMessage({ error: String(error) });
   try {
+    const bridge = createTs7Bridge(
+      (message) => server.send(message),
+      (message) => self.postMessage(message),
+    );
     const server = await createLanguageServer({
       wasm,
       files: workspaceFiles(mapper),
       mappers: [mapper],
-      postMessage: (message) => self.postMessage(message),
+      postMessage: bridge.fromServer,
       onMapperError: (name, method, error) =>
         console.error(name, method, error),
       onError: fail,
     });
-    self.onmessage = ({ data }) => server.send(data);
+    self.onmessage = ({ data }) => bridge.fromClient(data);
     control.onmessage = ({ data }) => server.updateFiles(data);
     control.postMessage({ ready: true });
   } catch (error) {
