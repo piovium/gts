@@ -9,6 +9,13 @@ import {
   transformForVolar,
   type TranspileResult,
 } from "./transform/index.ts";
+import { transformProjection } from "./transform/volar/index.ts";
+import type { Projection } from "./transform/volar/projection.ts";
+export type {
+  Projection,
+  ProjectionDecoration,
+  ProjectionSegment,
+} from "./transform/volar/projection.ts";
 import type { TranspileOption } from "./transform/gts.ts";
 import type {
   VolarMappingResult,
@@ -27,6 +34,15 @@ export function transpile(
     content: source,
     filename,
   });
+}
+
+export function projectGts(
+  source: string,
+  filename: string,
+  option: VolarTranspileOption,
+): Projection {
+  const ast = parseLoose(source, { recordCallLParens: true });
+  return transformProjection(ast, option, { content: source, filename });
 }
 
 export function transpileForVolar(

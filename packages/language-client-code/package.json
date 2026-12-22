@@ -3,7 +3,8 @@
   "version": "0.8.1",
   "type": "module",
   "exports": {
-    "./decoration": "./src/decoration.ts"
+    "./decoration": "./src/decoration.ts",
+    "./ts7": "./src/ts7.ts"
   },
   "files": [
     "src"
@@ -19,6 +20,7 @@
     "@types/vscode": "^1.120.0"
   },
   "dependencies": {
+    "@gi-tcg/gts-transpiler": "workspace:*",
     "remeda": "^2.39.0"
   }
 }

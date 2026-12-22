@@ -5,6 +5,7 @@
       "ES2021",
     ],
     "module": "Preserve",
+    "rewriteRelativeImportExtensions": true,
     "sourceMap": true,
     "composite": true,
     "declaration": true,

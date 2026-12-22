@@ -13,7 +13,8 @@
     "vite": "^8.0.12",
     "vitest": "^4.0.18",
     "unloader": "^0.9.0",
-    "@gi-tcg/unplugin-gts": "workspace:*"
+    "@gi-tcg/unplugin-gts": "workspace:*",
+    "@gi-tcg/gts-content-mapper": "workspace:*"
   },
   "gamingTs": {
     "providerImportSource": "@example/provider",

@@ -37,6 +37,8 @@
     "@gi-tcg/gts-typescript-language-service-plugin": "workspace:*"
   },
   "devDependencies": {
+    "@gi-tcg/gts-content-mapper": "workspace:*",
+    "typescript": "7.1.2",
     "@gi-tcg/gts-language-server": "workspace:*",
     "@gi-tcg/gts-language-client-code": "workspace:*",
     "@types/node": "^24.10.4",

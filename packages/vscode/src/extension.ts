@@ -1,18 +1,9 @@
-import * as serverProtocol from "@volar/language-server/protocol.js";
-import {
-  activateAutoInsertion,
-  CloseAction,
-  createLabsInfo,
-  ErrorAction,
-  getTsdk,
-} from "@volar/vscode";
-import {
+import type {
   BaseLanguageClient,
-  LanguageClient,
   LanguageClientOptions,
   ServerOptions,
-  TransportKind,
 } from "@volar/vscode/node";
+import { activateNative } from "./native";
 import * as vscode from "vscode";
 import { patchTypeScriptExtension } from "./patch";
 import { registerDecorations } from "@gi-tcg/gts-language-client-code/decoration";
@@ -20,9 +11,20 @@ import { configurePrettier } from "./formatter";
 
 let client: BaseLanguageClient;
 
-const shouldRestart = !patchTypeScriptExtension();
-
 export async function activate(context: vscode.ExtensionContext) {
+  context.subscriptions.push(...registerDecorations(vscode));
+  if (!vscode.workspace.isTrusted || (await activateNative(context))) return;
+
+  const shouldRestart = !patchTypeScriptExtension();
+  const serverProtocol = await import("@volar/language-server/protocol.js");
+  const {
+    activateAutoInsertion,
+    CloseAction,
+    createLabsInfo,
+    ErrorAction,
+    getTsdk,
+  } = await import("@volar/vscode");
+  const { LanguageClient, TransportKind } = await import("@volar/vscode/node");
   if (shouldRestart) {
     // Check if we've already prompted for reload in this session
     const hasPromptedReload = context.globalState.get(
@@ -108,8 +110,6 @@ export async function activate(context: vscode.ExtensionContext) {
       );
     }),
   );
-
-  context.subscriptions.push(...registerDecorations(vscode));
 
   // support for https://marketplace.visualstudio.com/items?itemName=johnsoncodehk.volarjs-labs
   // ref: https://twitter.com/johnsoncodehk/status/1656126976774791168

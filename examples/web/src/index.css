@@ -1,13 +1,56 @@
 body {
   margin: 0;
+  background: #1f1f1f;
+  color: #ddd;
+  font:
+    13px system-ui,
+    sans-serif;
 }
 #root {
-  width: 100vw;
-  height: 100vh;
-  overflow: hidden;
+  height: 100dvh;
   display: flex;
   flex-direction: column;
 }
+header,
+nav {
+  display: flex;
+  align-items: center;
+}
+header {
+  flex-wrap: wrap;
+  padding: 0 16px;
+  gap: 12px;
+  background: #181818;
+  border-bottom: 1px solid #303030;
+}
+nav {
+  overflow: auto;
+}
+nav button {
+  padding: 12px;
+  font: inherit;
+  color: #aaa;
+  cursor: pointer;
+  border: 0;
+  border-top: 2px solid transparent;
+  background: transparent;
+}
+nav button[aria-current],
+nav button:hover {
+  background: #252525;
+  color: white;
+}
+nav button[aria-current] {
+  border-color: #4daafc;
+}
+#status {
+  margin-left: auto;
+  color: #bbb;
+}
+#switch {
+  color: #75beff;
+}
 #editorContainer {
   flex: 1;
+  min-height: 0;
 }

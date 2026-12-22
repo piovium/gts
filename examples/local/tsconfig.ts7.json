@@ -1,0 +1,10 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "paths": {
+      "@example/provider/*": ["../provider/dist/*.d.ts"]
+    }
+  },
+  "contentMappers": [{ "package": "@gi-tcg/gts-content-mapper" }],
+  "include": ["*.gts", "enums.ts", "consumer.ts"]
+}

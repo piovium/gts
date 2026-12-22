@@ -1,14 +1,14 @@
 import type { AST } from "../../types.ts";
 import { walk } from "zimmerframe";
-import type { SourceInfo, TranspileResult } from "../index.ts";
-import { print } from "espolar";
+import type { SourceInfo } from "../index.ts";
+import { print, toVolarMapping } from "espolar";
 import {
   initialTranspileState,
   type TranspileOption,
   type TranspileState,
 } from "../gts.ts";
 import { gtsToTypingsWalker, type TypingTranspileState } from "./walker.ts";
-import { applyReplacements } from "./replacements.ts";
+import { normalizeProjection, type Projection } from "./projection.ts";
 import type { Program } from "estree";
 import {
   VERIFICATION_ONLY_MAPPING_DATA,
@@ -22,11 +22,12 @@ export interface VolarTranspileOption extends TranspileOption {
   typeCheckingOnly: boolean;
 }
 
-export function transformForVolar(
+function printProjection(
   ast: Program,
   option: VolarTranspileOption,
   sourceInfo: Required<SourceInfo>,
-): VolarMappingResult {
+  target: "volar" | "ts7",
+) {
   const state: TypingTranspileState = {
     ...(initialTranspileState(option) as Pick<
       TypingTranspileState,
@@ -36,7 +37,9 @@ export function transformForVolar(
     typingPendingStatements: [],
     rootVmId: { type: "Identifier", name: "__gts_root_vm" },
     utilNsId: { type: "Identifier", name: "__gts_util" },
-    replacementTag: { type: "Identifier", name: "__gts_replacement_tag" },
+    fragments: new WeakMap(),
+    receivers: new WeakMap(),
+    bindingNames: new WeakSet(),
     MetaLit: { type: "Literal", value: "~meta" },
     NamedDefinitionLit: { type: "Literal", value: "~namedDefinition" },
     defineLeadingComments: [],
@@ -54,7 +57,7 @@ export function transformForVolar(
     lastArgNodes: new WeakSet(),
     lastImportDeclaration: null,
     diagnosticsOnTopNodes: new WeakSet(),
-    extraMappings: [],
+    diagnosticSpans: [],
     contentStartOffset: getContentStartOffset(sourceInfo.content),
   };
   // mark sourceNodes before the transformation
@@ -92,27 +95,55 @@ export function transformForVolar(
     },
   });
 
-  const printOptions = getPrintOptions(sourceInfo.content, state);
-  let { code, mappings } = print(newAst, printOptions);
-  code = applyReplacements(state, code, mappings);
-  for (const extraMapping of state.extraMappings) {
-    const genOffset = code.indexOf(extraMapping.generatedNeedle);
-    for (const length of extraMapping.lengths) {
+  const result = print(
+    newAst,
+    getPrintOptions(sourceInfo.content, state, target === "volar"),
+  );
+  return { result, diagnosticSpans: state.diagnosticSpans };
+}
+
+export function transformForVolar(
+  ast: Program,
+  option: VolarTranspileOption,
+  sourceInfo: Required<SourceInfo>,
+): VolarMappingResult {
+  const { result, diagnosticSpans } = printProjection(
+    ast,
+    option,
+    sourceInfo,
+    "volar",
+  );
+  const mappings = result.mappings.map(toVolarMapping);
+  for (const {
+    range,
+    generatedStart,
+    length,
+    receiverLength,
+  } of diagnosticSpans) {
+    for (const size of receiverLength ? [length, receiverLength] : [length]) {
       mappings.push({
-        sourceOffsets: [
-          extraMapping.sourceOffset,
-          extraMapping.sourceOffset + extraMapping.sourceLength,
-        ],
+        sourceOffsets: [...range],
         lengths: [0, 0],
-        generatedOffsets: [genOffset, genOffset + length],
+        generatedOffsets: [generatedStart, generatedStart + size],
         data: VERIFICATION_ONLY_MAPPING_DATA,
       });
     }
   }
-  return {
-    code,
-    mappings,
-  };
+  return { code: result.code, mappings };
+}
+
+export function transformProjection(
+  ast: Program,
+  option: VolarTranspileOption,
+  sourceInfo: Required<SourceInfo>,
+): Projection {
+  const { result, diagnosticSpans } = printProjection(
+    ast,
+    option,
+    sourceInfo,
+    "ts7",
+  );
+  return normalizeProjection(sourceInfo.content, result, diagnosticSpans);
 }
 
 export type { VolarMappingResult } from "./mappings.ts";

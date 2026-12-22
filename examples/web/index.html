@@ -3,12 +3,17 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>GTS LS + Monaco Editor LC Example</title>
+    <title>GamingTS · Monaco</title>
   </head>
   <body>
     <div id="root">
-      <h1>GTS LS + Monaco Editor LC</h1>
-      <div id="editorContainer" />
+      <header>
+        <strong>GamingTS</strong>
+        <nav id="files" aria-label="Project files"></nav>
+        <span id="status" role="status"></span>
+        <a id="switch"></a>
+      </header>
+      <div id="editorContainer"></div>
     </div>
     <script type="module" src="/src/index.ts"></script>
   </body>

@@ -1,0 +1,199 @@
+import { test, expect } from "vitest";
+import { createConnection } from "../src/connection.ts";
+import { openProject } from "../src/project.ts";
+import {
+  mkdtempSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+  symlinkSync,
+  copyFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { spawnSync } from "node:child_process";
+import { createRequire } from "node:module";
+
+const params = {
+  configFileName: "/workspace/tsconfig.json",
+  compilerOptions: {},
+  projectHandle: "a",
+};
+
+test("isolates options, uses unsaved text and releases closed projects", async () => {
+  const mapper = createConnection();
+  expect(await mapper.initialize({ positionEncodings: ["utf-16"] })).toEqual({
+    positionEncoding: "utf-16",
+    diagnosticSource: "gts",
+  });
+  for (const projectHandle of ["a", "b"]) {
+    await mapper.openProject({
+      ...params,
+      projectHandle,
+      options: { providerImportSource: "/" + projectHandle },
+    });
+  }
+  const input = {
+    projectHandle: "a",
+    fileName: "/workspace/one.gts",
+    content: "export const n = 42;",
+  };
+  const { text } = await mapper.transform(input);
+  expect(text).toContain('from "/a/vm"');
+  expect(text).toContain(input.content);
+  await mapper.closeProject({ projectHandle: "a" });
+  expect(() => mapper.transform(input)).toThrow(/handle/);
+  expect(
+    (await mapper.transform({ ...input, projectHandle: "b" })).text,
+  ).toContain('from "/b/vm"');
+  const invalid = await mapper.openProject({
+    ...params,
+    options: { runtimeImportSource: 1 },
+  });
+  expect(invalid.optionDiagnostics?.[0].path).toEqual(["runtimeImportSource"]);
+  mapper.dispose?.();
+  expect(() => mapper.transform(input)).toThrow(/handle/);
+});
+
+test("reports parser failures at original UTF-16 offsets", async () => {
+  const mapper = createConnection();
+  await mapper.openProject(params);
+  const content = "// 🎮\r\ndefine character { health";
+  const result = await mapper.transform({
+    projectHandle: "a",
+    fileName: "a.gts",
+    content,
+  });
+  expect(result.diagnostics).toMatchObject([
+    { start: content.length, length: 0, code: 1 },
+  ]);
+});
+
+test("fingerprints nearest gamingTs config and honors explicit overrides", ({
+  onTestFinished,
+}) => {
+  const dir = mkdtempSync(join(tmpdir(), "gts-config-"));
+  onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+  const project = { ...params, configFileName: join(dir, "tsconfig.json") };
+  const nested = join(dir, "nested");
+  mkdirSync(nested);
+  const fileName = join(nested, "card.gts");
+  const pkg = join(nested, "package.json");
+  writeFileSync(
+    join(dir, "package.json"),
+    '{"gamingTs":{"providerImportSource":"root"}}',
+  );
+  writeFileSync(fileName, "");
+  const before = openProject(project, {});
+  expect(before.watchedFiles).toContain(pkg);
+  expect(before.configFor(fileName).providerImportSource).toBe("root");
+  writeFileSync(pkg, '{"gamingTs":{"providerImportSource":"nested"}}');
+  const initial = openProject(project, {});
+  expect(before.configIdentity).not.toBe(initial.configIdentity);
+  expect(before.configFor(fileName).providerImportSource).toBe("root");
+  expect(initial.configFor(fileName).providerImportSource).toBe("nested");
+  expect(initial.watchedFiles).toContain(pkg);
+  expect(
+    openProject(project, { providerImportSource: "explicit" }).configFor(
+      fileName,
+    ).providerImportSource,
+  ).toBe("explicit");
+  writeFileSync(pkg, "{}");
+  const refreshed = openProject(project, {});
+  expect(initial.configIdentity).not.toBe(refreshed.configIdentity);
+  expect(refreshed.configFor(fileName).providerImportSource).toBe("root");
+});
+
+test("TS 7.1 CLI checks GTS, required attributes and TS imports", ({
+  onTestFinished,
+}) => {
+  const dir = mkdtempSync(join(tmpdir(), "gts-ts7-"));
+  onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+  const pkg = join(import.meta.dirname, "..");
+  const modules = join(dir, "node_modules", "@gi-tcg");
+  mkdirSync(modules, { recursive: true });
+  symlinkSync(pkg, join(modules, "gts-content-mapper"), "junction");
+  for (const name of ["vm.d.ts", "runtime.d.ts"]) {
+    copyFileSync(
+      join(pkg, "../../examples/provider/dist", name),
+      join(dir, name),
+    );
+  }
+  writeFileSync(
+    join(dir, "tsconfig.json"),
+    JSON.stringify({
+      compilerOptions: {
+        strict: true,
+        noEmit: true,
+        module: "preserve",
+        target: "esnext",
+        types: [],
+        skipLibCheck: true,
+      },
+      contentMappers: [
+        {
+          package: "@gi-tcg/gts-content-mapper",
+          options: {
+            providerImportSource: ".",
+            runtimeImportSource: "./runtime",
+          },
+        },
+      ],
+      include: ["*.gts", "*.ts"],
+    }),
+  );
+  const tsc = join(
+    createRequire(import.meta.url).resolve("typescript/package.json"),
+    "../bin/tsc",
+  );
+  function run(...args: string[]) {
+    const { stdout, stderr, status } = spawnSync(
+      process.execPath,
+      [tsc, "--pretty", "false", ...args],
+      { cwd: dir, encoding: "utf8" },
+    );
+    return { status, output: stdout + stderr };
+  }
+  const card = join(dir, "a.gts");
+  const consumer = join(dir, "b.ts");
+  const content =
+    'define character {\r\n  id 1201 as Barbara;\r\n  health "bad";\r\n};\r\nexport const n = 42;';
+  writeFileSync(card, content);
+  writeFileSync(
+    consumer,
+    'import { Barbara, n } from "./a.gts";\nexport const value: string = n;\nexport { Barbara };',
+  );
+  expect(run().output).toContain("TS18068");
+  const bad = run("--runExternalCode");
+  expect(bad.status).not.toBe(0);
+  expect(bad.output).toContain("a.gts(3,10): error TS2345");
+  expect(bad.output).toContain("a.gts(1,18): error TS2345");
+  expect(bad.output).toContain("b.ts(2,14): error TS2322");
+  const comment = "// " + "x".repeat(4 * 1024 * 1024) + "\r\n";
+  writeFileSync(card, comment + content);
+  expect(run("--runExternalCode").output).toContain(
+    "a.gts(4,10): error TS2345",
+  );
+  writeFileSync(card, content.replace('"bad";', "10; energy 3;"));
+  writeFileSync(
+    consumer,
+    'import { n } from "./a.gts"; export const value: number = n;',
+  );
+  expect(run("--runExternalCode")).toEqual({ status: 0, output: "" });
+  expect(
+    run(
+      "--runExternalCode",
+      "--noEmit",
+      "false",
+      "--declaration",
+      "--emitDeclarationOnly",
+      "--declarationMap",
+    ),
+  ).toEqual({ status: 0, output: "" });
+  expect(readFileSync(join(dir, "a.d.gts.ts"), "utf8")).toContain(
+    "CharacterHandle<never>",
+  );
+  const map = JSON.parse(readFileSync(join(dir, "a.d.gts.ts.map"), "utf8"));
+  expect(map.sources).toEqual(["a.gts"]);
+});

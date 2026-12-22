@@ -23,7 +23,7 @@ import {
   type ExternalizedBinding,
   type TranspileState,
 } from "../gts.ts";
-import { createReplacementHolder } from "./replacements.ts";
+import { createTypingStatement, type TypingFragment } from "./replacements.ts";
 import type { SourceRange } from "espolar";
 
 interface ExternalizedTypedBinding extends ExternalizedBinding {
@@ -52,7 +52,9 @@ export interface TypingTranspileState extends TranspileState {
   // attrLhsIdStack: Identifier[];
   /** Pending statements to be inserted to the top-level */
   typingPendingStatements: Statement[];
-  replacementTag: Identifier;
+  fragments: WeakMap<Node, TypingFragment>;
+  receivers: WeakMap<Node, { range: [number, number]; length: number }>;
+  bindingNames: WeakSet<Identifier>;
   /** untouched source nodes */
   sourceNodes: WeakSet<Node>;
   /** GTS' attribute name nodes */
@@ -83,12 +85,12 @@ export interface TypingTranspileState extends TranspileState {
   lastImportDeclaration: [node: ImportDeclaration, generated: boolean] | null;
   /** Nodes that have a diagnostic mappings to the top of the file */
   diagnosticsOnTopNodes: WeakSet<Node>;
-  /** Extra mappings, the generated range will be found by the needle after replacement */
-  extraMappings: {
-    sourceOffset: number;
-    sourceLength: number;
-    lengths: number[];
-    generatedNeedle: string;
+  /** Diagnostic spans are serialized as paired anchors for Volar 2. */
+  diagnosticSpans: {
+    range: [number, number];
+    generatedStart: number;
+    length: number;
+    receiverLength?: number;
   }[];
   /** Character offset after hashbang and file-scope leading comments */
   contentStartOffset: number;
@@ -128,7 +130,7 @@ const enterVMFromRoot = (state: TypingTranspileState) => {
     name: `__gts_rootVmFinalMetaType_${state.idCounter++}`,
   };
   state.typingPendingStatements.push(
-    createReplacementHolder(state, {
+    createTypingStatement(state, {
       type: "enterVMFromRoot",
       vm: state.rootVmId.name,
       defType: defTypeId.name,
@@ -157,7 +159,7 @@ const enterVMFromAttr = (
     name: `__gts_nestedVmFinalMetaType_${state.idCounter++}`,
   };
   state.typingPendingStatements.push(
-    createReplacementHolder(state, {
+    createTypingStatement(state, {
       type: "enterVMFromAttr",
       returnType: returningId.name,
       defType: defTypeId.name,
@@ -183,7 +185,7 @@ const exitVM = (
   const finalMetaId = state.finalMetaTypeIdStack.pop()!;
   const collectedAttrNames = state.attrsOfCurrentVm.pop()!;
   state.typingPendingStatements.push(
-    createReplacementHolder(state, {
+    createTypingStatement(state, {
       type: "exitVM",
       metaType: currentMetaId.name,
       defType: currentDefTypeId.name,
@@ -217,7 +219,7 @@ const enterAttr = (
     name: `__gts_attr_obj_${state.idCounter++}`,
   };
   state.typingPendingStatements.push(
-    createReplacementHolder(state, {
+    createTypingStatement(state, {
       type: "enterAttr",
       defType: defTypeId.name,
       metaType: metaTypeId.name,
@@ -242,7 +244,7 @@ const genBindingTyping = (
     return;
   }
   state.typingPendingStatements.push(
-    createReplacementHolder(state, {
+    createTypingStatement(state, {
       type: "createBindingTyping",
       finalMetaType: finalMetaId.name,
       defType: defTypeId.name,
@@ -268,7 +270,7 @@ const exitAttr = (
   };
   const [oldMetaTypeId] = state.metaTypeIdStack.splice(-1, 1, newMetaTypeId);
   state.typingPendingStatements.push(
-    createReplacementHolder(state, {
+    createTypingStatement(state, {
       type: "exitAttr",
       defType: currentDefId.name,
       attrName,
@@ -315,6 +317,7 @@ export const gtsToTypingsWalker: Visitors<Node, TypingTranspileState> = {
       }
     }
     for (const extBinding of state.externalizedBindings) {
+      state.bindingNames.add(extBinding.bindingName);
       const varDecl: VariableDeclaration = {
         type: "VariableDeclaration",
         kind: "const",
@@ -468,18 +471,9 @@ export const gtsToTypingsWalker: Visitors<Node, TypingTranspileState> = {
       optional: false,
     };
     if (name.range) {
-      // If the `obj.name` is not callable, the error squiggle begins from `obj` not `name`
-      // Add a diagnostic-only mapping from the `name` to a call starting from `obj.`
-      // This should be unique since each attribute decl generates a new obj name
-      // If the `obj.name` is callable but incompatible `this`, the error squiggle
-      // only covers `obj`. Add an extra generated length for that.
-      const sourceLength = name.range[1] - name.range[0];
-      const generatedNeedle = `${lhsId.name}${name.type === "Literal" ? `[` : `.`}`;
-      state.extraMappings.push({
-        sourceOffset: name.range[0],
-        sourceLength,
-        lengths: [generatedNeedle.length, lhsId.name.length],
-        generatedNeedle,
+      state.receivers.set(lhsId, {
+        range: name.range,
+        length: lhsId.name.length + 1,
       });
       state.namedAttributeCalleeLParenRange.set(callee, {
         start: name.range[1],
@@ -578,15 +572,10 @@ export const gtsToTypingsWalker: Visitors<Node, TypingTranspileState> = {
       state.typingPendingStatements.push(stubStatement);
       const attrName = JSON.stringify(state.ActionLit.value);
       const { lhsId } = enterAttr(state, attrName);
-      const actionNotExistsReplacementStr = `${lhsId.name}[${attrName}]`;
       if (node.directAction.range) {
-        const sourceLength =
-          node.directAction.range[1] - node.directAction.range[0];
-        state.extraMappings.push({
-          sourceOffset: node.directAction.range[0],
-          sourceLength,
-          lengths: [actionNotExistsReplacementStr.length, lhsId.name.length],
-          generatedNeedle: actionNotExistsReplacementStr,
+        state.receivers.set(lhsId, {
+          range: node.directAction.range,
+          length: lhsId.name.length + attrName.length + 2,
         });
         state.directActionStubRange.set(stubStatement.expression, {
           start: node.directAction.range[0],

@@ -1,0 +1,33 @@
+{
+  "name": "@gi-tcg/gts-content-mapper",
+  "version": "0.8.1",
+  "license": "Apache-2.0",
+  "type": "module",
+  "files": ["dist"],
+  "exports": {
+    "./browser": "./dist/browser.js",
+    "./node": "./dist/mapper.js"
+  },
+  "typescript": {
+    "contentMapper": {
+      "extensions": [".gts"],
+      "exec": ["node", "dist/mapper.js"],
+      "compilerOptions": [],
+      "dynamicConfig": true
+    }
+  },
+  "scripts": {
+    "build": "tsdown",
+    "test": "vitest",
+    "check:example": "tsc -p ../../examples/local/tsconfig.ts7.json --runExternalCode"
+  },
+  "dependencies": {
+    "@gi-tcg/gts-transpiler": "workspace:*",
+    "vscode-jsonrpc": "8.2.0"
+  },
+  "devDependencies": {
+    "@gytx-ai-slops/ts-browser-content-mapper": "~0.1.1",
+    "@types/node": "^24.3.0",
+    "typescript": "7.1.2"
+  }
+}

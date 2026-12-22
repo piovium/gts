@@ -9,12 +9,15 @@ import {
   type PrintOptions,
   type AST as EspolarAST,
   defaultPrinters,
+  DO_NOT_COMBINE,
   type SourceRange,
   type PrinterContext,
 } from "espolar";
 import type { CodeInformation } from "@volar/language-core";
 import {
   ATTRIBUTE_NAME_MAPPING_DATA,
+  COMPLETION_ANCHOR_DATA,
+  PROGRAM_MAPPING_DATA,
   DEFAULT_VOLAR_MAPPING_DATA,
   DIRECT_ACTION_STUB_MAPPING_DATA,
   LITERAL_FROM_ID_MAPPING_DATA,
@@ -28,9 +31,12 @@ import type {
 export function getPrintOptions(
   source: string,
   state: TypingTranspileState,
+  legacyAnchors: boolean,
 ): PrintOptions<CodeInformation> {
   return {
     source,
+    // TS 7 distinguishes exact copies from equal-length replacements.
+    combineMappingData: legacyAnchors ? undefined : () => DO_NOT_COMBINE,
     isUntouched: (node) => {
       if (node.type === "Identifier" && (node as Identifier).isDummy) {
         return false;
@@ -47,11 +53,32 @@ export function getPrintOptions(
     printCommentsOnUntouchedNodes: true,
     getLeadingComments: (node) => (node as Node).leadingComments,
     getTrailingComments: (node) => (node as Node).trailingComments,
-    getMappingData: () => DEFAULT_VOLAR_MAPPING_DATA,
+    getMappingData: (node) =>
+      !legacyAnchors && node?.type === "Program"
+        ? PROGRAM_MAPPING_DATA
+        : DEFAULT_VOLAR_MAPPING_DATA,
     // Add a 0-length mapping before and after each touched node with verification only,
     // so that error squiggles start/ends at those positions can be reflected.
     beforeWriteNode: ({ range, node, isUntouched, context }) => {
-      if (isUntouched || !range || node.type === "ImportDeclaration") {
+      const fragment = state.fragments.get(node as Node);
+      if (fragment) {
+        const { diagnostic } = fragment;
+        if (diagnostic) {
+          state.diagnosticSpans.push({
+            range: diagnostic.range,
+            generatedStart: context.generatedOffset + diagnostic.offset,
+            length: diagnostic.length,
+          });
+        }
+        context.write(fragment.text);
+        return false;
+      }
+      if (
+        !legacyAnchors ||
+        isUntouched ||
+        !range ||
+        node.type === "ImportDeclaration"
+      ) {
         // Don't do that for ImportDeclaration -- it mess up auto-import insertion point
         return;
       }
@@ -72,7 +99,8 @@ export function getPrintOptions(
         // Add a mapping to that position (a written newline character) to the top-of-file,
         // after skipping hashbang and leading comments.
         context.write("\n");
-        let sourceOffsetBaseBase = lastImportGenerated
+        if (!legacyAnchors) return;
+        const sourceOffsetBaseBase = lastImportGenerated
           ? state.contentStartOffset
           : (node.range?.[1] ?? 0);
         const sourceOffset =
@@ -88,7 +116,7 @@ export function getPrintOptions(
           context.generatedOffset,
           DEFAULT_VOLAR_MAPPING_DATA,
         );
-      } else if (isUntouched || !range) {
+      } else if (!legacyAnchors || isUntouched || !range) {
         return;
       } else {
         context.writeMapped(
@@ -112,8 +140,32 @@ export function getPrintOptions(
       //    and remapped to "emphasis" in the language client that rendered as italic.
       Identifier(node, context) {
         const identifier = node as Identifier;
-        if (identifier.isDummy && identifier.range) {
+        const receiver = state.receivers.get(identifier);
+        if (receiver) {
+          state.diagnosticSpans.push({
+            ...receiver,
+            generatedStart: context.generatedOffset,
+            receiverLength: identifier.name.length,
+          });
+        }
+        if (identifier.range && state.bindingNames.has(identifier)) {
+          context.writeMapped(identifier.name, ...identifier.range);
+          context.writeNode(node.typeAnnotation);
+        } else if (identifier.isDummy && identifier.range) {
           const text = state.lastArgNodes.has(identifier) ? "," : "";
+          if (!legacyAnchors) {
+            // A bare shortcut needs a cursor position after the generated
+            // member dot, before the semicolon and any subsequent whitespace.
+            const [start, end] = identifier.range;
+            const shortcut = !text && source[start - 1] === ":";
+            context.writeMapped(
+              text,
+              start,
+              end,
+              shortcut ? COMPLETION_ANCHOR_DATA : undefined,
+            );
+            return;
+          }
           // extend the source mapping of dummy id.
           let firstNonWhiteSpaceIndex = context.source
             .slice(identifier.range[1])
@@ -241,6 +293,7 @@ export function getPrintOptions(
       ErrorStatement(node: any, context: PrinterContext<CodeInformation>) {
         if (node.range) {
           context.writePreservedNode(node);
+          if (!legacyAnchors) return;
           const rangeEnd = Math.min(node.range[1] + 1, context.source.length);
           context.createExtraMapping(
             { start: node.range[1], end: rangeEnd },
