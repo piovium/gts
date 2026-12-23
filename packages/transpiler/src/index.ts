@@ -4,11 +4,7 @@ import {
   type ParseLooseOptions,
   type ParseOptions,
 } from "./parse/index.ts";
-import {
-  transform,
-  transformForVolar,
-  type TranspileResult,
-} from "./transform/index.ts";
+import { transform, type TranspileResult } from "./transform/index.ts";
 import { transformProjection } from "./transform/volar/index.ts";
 import type { Projection } from "./transform/volar/projection.ts";
 export type {
@@ -17,10 +13,7 @@ export type {
   ProjectionSegment,
 } from "./transform/volar/projection.ts";
 import type { TranspileOption } from "./transform/gts.ts";
-import type {
-  VolarMappingResult,
-  VolarTranspileOption,
-} from "./transform/volar/index.ts";
+import type { ProjectionOptions } from "./transform/volar/index.ts";
 export { GtsTranspilerError } from "./error.ts";
 export type { AST } from "./types.ts";
 
@@ -39,24 +32,10 @@ export function transpile(
 export function projectGts(
   source: string,
   filename: string,
-  option: VolarTranspileOption,
+  option: ProjectionOptions,
 ): Projection {
   const ast = parseLoose(source, { recordCallLParens: true });
   return transformProjection(ast, option, { content: source, filename });
-}
-
-export function transpileForVolar(
-  source: string,
-  filename: string,
-  option: VolarTranspileOption,
-): VolarMappingResult {
-  const ast = parseLoose(source, {
-    recordCallLParens: true,
-  });
-  return transformForVolar(ast, option, {
-    content: source,
-    filename,
-  });
 }
 
 export { parse, parseLoose };
@@ -65,8 +44,7 @@ export type {
   ParseLooseOptions as GtsParseLooseOptions,
   TranspileOption,
   TranspileResult,
-  VolarMappingResult,
-  VolarTranspileOption,
+  ProjectionOptions,
 };
 export {
   resolveGtsConfig,

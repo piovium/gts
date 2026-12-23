@@ -27,7 +27,7 @@ GTS (GamingTS) extends TypeScript with a declarative DSL for defining game entit
 3. **Erases** TypeScript type annotations to produce plain JavaScript
 4. **Prints** the output with source maps using `esrap`
 
-For IDE support, a parallel Volar-based pipeline generates TypeScript type declarations with precise source-to-generated code mappings, enabling completions, diagnostics, and navigation in editors.
+For IDE support, the content mapper generates TypeScript type declarations with precise source-to-generated code mappings, enabling completions, diagnostics, and navigation in editors.
 
 ```
 ┌─────────────────────────────────────────────────────────────┐
@@ -45,23 +45,23 @@ For IDE support, a parallel Volar-based pipeline generates TypeScript type decla
                       │
          ┌────────────┴────────────────────────────┐
          │                                         │
-    Runtime Path                            IDE / Volar Path
+    Runtime Path                            TypeScript Path
          │                                         │
   ┌──────┴──────┐                      ┌───────────┴────────┐
   │ GTS -> TS   │                      │ GTS -> TypeScript  │
-  │ Transform   │                      │ Typings (Volar)    │
+  │ Transform   │                      │ Typing projection  │
   └──────┬──────┘                      └───────────┬────────┘
          │                                         │
   ┌──────┴──────┐                      ┌───────────┴────────┐
-  │ TS Erasure  │                      │ Replacement Pass   │
+  │ TS Erasure  │                      │ Type fragments     │
   └──────┬──────┘                      └───────────┬────────┘
          │                                         │
   ┌──────┴──────┐                      ┌───────────┴────────┐
   │ esrap Print │                      │ espolar Print      │
-  │ + SourceMap │                      │ + Volar Mappings   │
+  │ + SourceMap │                      │ + TS span maps     │
   └──────┬──────┘                      └───────────┬────────┘
          │                                         │
-     .js output                            Language Server
+     .js output                            Language servers
      (bundlers, CLI)                      (completions, etc.)
 ```
 

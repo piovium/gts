@@ -47,9 +47,6 @@ nav button[aria-current] {
   margin-left: auto;
   color: #bbb;
 }
-#switch {
-  color: #75beff;
-}
 #editorContainer {
   flex: 1;
   min-height: 0;

@@ -1,134 +1,102 @@
-import {
-  LanguageClientWrapper,
-  type LanguageClientConfig,
-} from "monaco-languageclient/lcwrapper";
+import { MonacoLanguageClient } from "monaco-languageclient";
 import {
   BrowserMessageReader,
   BrowserMessageWriter,
 } from "vscode-languageclient/browser.js";
-import type { GtsLanguageServerBrowserInitializationOptions } from "@gi-tcg/gts-language-server/browser";
 import * as vscode from "vscode";
-import { gtsOptions, workspaceFiles } from "./workspace.ts";
 
-export async function startClient(
-  ts7: boolean,
-  status: HTMLElement,
-): Promise<() => Promise<void>> {
-  const worker = ts7
-    ? new Worker(new URL("./ts7.worker.ts", import.meta.url), {
-        type: "module",
-        name: "GTS TS 7.1",
-      })
-    : new Worker(new URL("./server.worker.ts", import.meta.url), {
-        type: "module",
-        name: "GTS TS 6",
-      });
-  const config: LanguageClientConfig = {
-    languageId: "gaming-ts",
-    disposeWorker: true,
-    connection: {
-      options: { $type: "WorkerDirect", worker },
-      messageTransports: {
-        reader: new BrowserMessageReader(worker),
-        writer: new BrowserMessageWriter(worker),
-      },
+function createClient(
+  worker: Worker,
+  name: string,
+  documentSelector: string[],
+  initializationOptions?: object,
+) {
+  return new MonacoLanguageClient({
+    name,
+    messageTransports: {
+      reader: new BrowserMessageReader(worker),
+      writer: new BrowserMessageWriter(worker),
     },
     clientOptions: {
-      documentSelector: ts7 ? ["gaming-ts", "typescript"] : ["gaming-ts"],
+      documentSelector,
       workspaceFolder: {
         index: 0,
         name: "workspace",
         uri: vscode.Uri.file("/workspace"),
       },
-      initializationOptions: ts7
-        ? { runExternalCode: true }
-        : ({
-            tsdkUrl: new URL(import.meta.env.BASE_URL + "ts6", location.href)
-              .href,
-            fs: workspaceFiles(),
-            inlineGtsConfig: gtsOptions,
-          } satisfies GtsLanguageServerBrowserInitializationOptions),
+      initializationOptions,
     },
-    registerFeatures: ts7
-      ? [
-          {
-            // The static selector already syncs both languages. Registering a second
-            // time would apply every incremental edit twice.
-            fillClientCapabilities(caps) {
-              caps.textDocument!.synchronization!.dynamicRegistration = false;
-            },
-            initialize() {},
-            clear() {},
-            getState: () => ({ kind: "static" }),
-          },
-        ]
-      : [],
-  };
-  const client = new LanguageClientWrapper(config);
-  const subscriptions: vscode.Disposable[] = [];
+  });
+}
+
+export async function startClient(
+  status: HTMLElement,
+): Promise<() => Promise<void>> {
+  const tsWorker = new Worker(new URL("./ts7.worker.ts", import.meta.url), {
+    type: "module",
+    name: "TypeScript 7.1",
+  });
+  const dslWorker = new Worker(new URL("./server.worker.ts", import.meta.url), {
+    type: "module",
+    name: "GamingTS",
+  });
+  const ts = createClient(tsWorker, "TypeScript", ["gaming-ts", "typescript"], {
+    runExternalCode: true,
+  });
+  const dsl = createClient(dslWorker, "GamingTS", ["gaming-ts"]);
+  ts.registerFeature({
+    // The static selector already synchronizes both languages.
+    fillClientCapabilities(caps) {
+      caps.textDocument!.synchronization!.dynamicRegistration = false;
+    },
+    initialize() {},
+    clear() {},
+    getState: () => ({ kind: "static" }),
+  });
+
+  const { port1: control, port2 } = new MessageChannel();
+  const save = vscode.workspace.onDidSaveTextDocument((doc) => {
+    if (doc.uri.scheme === "file" && doc.uri.path.startsWith("/workspace/")) {
+      control.postMessage({ [doc.uri.path]: doc.getText() });
+    }
+  });
   let disposed = false;
-  const stop = async () => {
+  async function stop() {
     if (disposed) return;
     disposed = true;
-    worker.onerror = null;
-    subscriptions.forEach((sub) => sub.dispose());
-    try {
-      await client.dispose();
-    } finally {
-      worker.terminate();
-    }
-  };
-
-  let fail: (error: Error) => void;
-  const failure = new Promise<never>((_, reject) => {
-    fail = reject;
-  });
-  worker.onerror = (event) => fail(new Error(event.message));
-  const ready = new Promise<void>((resolve) => {
-    if (ts7) {
-      const { port1, port2 } = new MessageChannel();
-      port1.onmessage = ({ data }) => {
-        if (data.ready) resolve();
-        else fail(new Error(data.error));
-      };
-      worker.postMessage(null, [port2]);
-      subscriptions.push(
-        { dispose: () => port1.close() },
-        vscode.workspace.onDidSaveTextDocument((doc) => {
-          if (
-            doc.uri.scheme === "file" &&
-            doc.uri.path.startsWith("/workspace/")
-          ) {
-            port1.postMessage({ [doc.uri.path]: doc.getText() });
-          }
-        }),
-      );
-    } else {
-      resolve();
-    }
-  });
-  status.textContent = ts7
-    ? "Loading TypeScript 7.1…"
-    : "Loading TypeScript 6…";
-  let fallback: (() => Promise<void>) | undefined;
-  async function recover(error: unknown) {
+    save.dispose();
+    control.close();
+    await Promise.allSettled([dsl.dispose(), ts.dispose()]);
+    dslWorker.terminate();
+    tsWorker.terminate();
+  }
+  function fail(error: unknown) {
     if (disposed) return;
-    console.error(error);
+    status.textContent = "Language server unavailable";
     status.title = String(error);
-    await stop().catch(console.error);
-    if (ts7) {
-      fallback = await startClient(false, status);
-      status.textContent += " (7.1 unavailable)";
-    } else {
-      status.textContent = "Language server unavailable";
-    }
+    void stop();
   }
+  const ready = new Promise<string>((resolve, reject) => {
+    const onError = (reason: unknown) => {
+      reject(reason);
+      fail(reason);
+    };
+    tsWorker.onerror = dslWorker.onerror = (event) => onError(event.message);
+    control.onmessage = ({ data }) => {
+      if (data.ready) resolve(data.pipe);
+      else onError(data.error);
+    };
+  });
+  status.textContent = "Loading TypeScript 7.1…";
+  tsWorker.postMessage(null, [port2]);
   try {
-    await Promise.race([ready.then(() => client.start()), failure]);
-    status.textContent = ts7 ? "TypeScript 7.1 · WASM" : "TypeScript 6 · Volar";
-    void failure.catch(recover);
+    const pipe = await ready;
+    dsl.onRequest("gamingTs/TypescriptApiConnection", () => ({ pipe }));
+    await ts.start();
+    await dsl.start();
+    if (!disposed) status.textContent = "TypeScript 7.1 · WASM + GamingTS";
   } catch (error) {
-    await recover(error);
+    fail(error);
   }
-  return async (): Promise<void> => (fallback ? fallback() : stop());
+  return stop;
 }

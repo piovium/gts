@@ -2,18 +2,17 @@
 
 VS Code language support for [GamingTS](https://gts.piovium.org) — a TypeScript-based DSL for defining Genius Invokation TCG cards.
 
-## Features
+## Setup
 
-- **Syntax Highlighting** — Full grammars for `.gts` files, including semantic token highlighting for GTS-specific attributes.
-- **Language Server** — Powered by Volar, providing:
-  - Diagnostics and error reporting
-  - Code completion (intellisense)
-  - Hover information
-  - Go to definition
-  - Find references
-  - Auto-insertion of closing braces and tags
-- **TypeScript Integration** — Seamless integration with the TypeScript language service for type-aware features.
-- **Document Decorations** — Visual decorations for Genius Invokation TCG constructs (element types etc.).
+Enable TypeScript Native Preview with a TypeScript 7.1+ SDK and content mappers.
+For a configured project, install `@gi-tcg/gts-content-mapper`, list it in the
+top-level `contentMappers` array in `tsconfig.json` and include `.gts` files.
+The extension contributes a bundled mapper for inferred projects.
+
+The GamingTS language server uses Volar 3 to provide semantic highlighting,
+`~action` CodeLens and parser diagnostics. It requests an API connection to
+the existing TypeScript server for shortcut completions and attribute signatures.
+TypeScript provides type checking, hover, references, navigation and rename.
 
 ## Commands
 

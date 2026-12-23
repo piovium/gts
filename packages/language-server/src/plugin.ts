@@ -4,15 +4,19 @@ import {
   type ProjectionDecoration,
 } from "@gi-tcg/gts-transpiler";
 import type {
+  CompletionList,
   Diagnostic,
+  Position,
+  SignatureHelp,
   LanguageServicePlugin,
   SemanticToken,
   SemanticTokensLegend,
-} from "@volar/language-service-v3";
+} from "@volar/language-server";
 import type { TextDocument } from "vscode-languageserver-textdocument";
 import { URI } from "vscode-uri";
+import { isPublicCompletion } from "./completion.ts";
 
-export const legend: SemanticTokensLegend = {
+const legend: SemanticTokensLegend = {
   tokenTypes: ["method", "string"],
   tokenModifiers: ["gtsAttribute"],
 };
@@ -59,17 +63,36 @@ function analyze(document: TextDocument): Analysis {
   return result;
 }
 
+export interface TypeScriptQueries {
+  completions(
+    document: TextDocument,
+    position: Position,
+  ): Promise<CompletionList | undefined>;
+  signatureHelp(
+    document: TextDocument,
+    position: Position,
+  ): Promise<SignatureHelp | undefined>;
+  reportsDiagnostic(
+    document: TextDocument,
+    diagnostic: Diagnostic,
+  ): Promise<boolean | undefined>;
+  dispose(): Promise<void>;
+}
+
 export function createGtsService(
-  reportParseErrors: boolean,
+  queries: TypeScriptQueries,
 ): LanguageServicePlugin {
   return {
     name: "gaming-ts",
     capabilities: {
       semanticTokensProvider: { legend },
       codeLensProvider: {},
-      diagnosticProvider: reportParseErrors
-        ? { interFileDependencies: false, workspaceDiagnostics: false }
-        : undefined,
+      diagnosticProvider: {
+        interFileDependencies: false,
+        workspaceDiagnostics: false,
+      },
+      completionProvider: { triggerCharacters: [":"] },
+      signatureHelpProvider: { triggerCharacters: [" "] },
     },
     create() {
       const cache = new WeakMap<TextDocument, Analysis>();
@@ -83,8 +106,35 @@ export function createGtsService(
       }
 
       return {
-        provideDiagnostics(document) {
-          return reportParseErrors ? get(document).diagnostics : [];
+        async provideDiagnostics(document) {
+          const { diagnostics } = get(document);
+          // The content mapper also reports parse errors for tsc and the TS LS.
+          if (
+            diagnostics.length &&
+            (await queries.reportsDiagnostic(document, diagnostics[0]))
+          )
+            return [];
+          return diagnostics;
+        },
+        async provideCompletionItems(document, position, context) {
+          if (context.triggerCharacter !== ":") return;
+          const list = await queries.completions(document, position);
+          if (list)
+            list.items = list.items.filter(({ label }) =>
+              isPublicCompletion(label),
+            );
+          return list;
+        },
+        provideSignatureHelp(document, position, context) {
+          if (context.triggerCharacter !== " ") return;
+          const offset = document.offsetAt(position);
+          if (
+            !get(document).decorations.some(
+              ({ kind, end }) => kind === "gtsAttribute" && end + 1 === offset,
+            )
+          )
+            return;
+          return queries.signatureHelp(document, position);
         },
         provideCodeLenses(document) {
           return get(document)

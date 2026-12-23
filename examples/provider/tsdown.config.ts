@@ -7,5 +7,5 @@ export default ["vm.ts", "runtime.ts"].map<UserConfig>((entry) => ({
   deps: {
     alwaysBundle: ["@gi-tcg/gts-runtime"],
   },
-  dts: { emitDtsOnly: true },
+  dts: { emitDtsOnly: true, tsgo: { path: "tsc" } },
 }));

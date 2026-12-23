@@ -18,12 +18,12 @@ preload = ["@gi-tcg/unplugin-gts/bun/preload"]
 
 ## gtsc type checker(`@gi-tcg/gtsc`)
 
-A command-line TypeScript compiler with GTS support. Wraps Volar's `runTsc` with the GTS language plugin.
+The wrapper resolves TypeScript 7.1+ from the project and forwards all arguments. Configure `@gi-tcg/gts-content-mapper` in `tsconfig.json`. Only pass `--runExternalCode` for a trusted project.
 
 ### Usage
 
 ```bash
-npx gtsc --noEmit
+pnpm exec gtsc --noEmit --runExternalCode
 ```
 
 ## Build Plugin Configuration

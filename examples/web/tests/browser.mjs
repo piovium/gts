@@ -24,17 +24,20 @@ try {
   );
   await page.addInitScript(() => {
     window.changes = [];
+    const ids = new WeakMap();
+    let nextId = 0;
     const post = Worker.prototype.postMessage;
     Worker.prototype.postMessage = function (message, ...args) {
       if (message?.method === "textDocument/didChange") {
         const { uri, version } = message.params.textDocument;
-        window.changes.push([uri, version]);
+        if (!ids.has(this)) ids.set(this, ++nextId);
+        window.changes.push([ids.get(this), uri, version]);
       }
       return post.call(this, message, ...args);
     };
   });
   const url = server.resolvedUrls.local[0];
-  await page.goto(url + "?ts=7");
+  await page.goto(url);
   await page.getByRole("status").filter({ hasText: "7.1 · WASM" }).waitFor();
   await page.evaluate(() => document.fonts.load("16px codicon"));
   await page.waitForLoadState("networkidle");
@@ -111,28 +114,20 @@ try {
     new Set(changes.map((change) => JSON.stringify(change))).size,
     changes.length,
   );
+  const gtsChanges = changes.filter(([, uri]) => uri.endsWith(".gts"));
+  assert.equal(new Set(gtsChanges.map(([id]) => id)).size, 2);
   assert.deepEqual(errors, []);
-  console.log("Monaco TS 7.1 offline checks passed");
+  console.log(
+    "Independent TypeScript and GamingTS workers passed offline checks",
+  );
   await page.context().setOffline(false);
-  requests.length = 0;
-  await page.goto(url);
-  await page.getByRole("status").filter({ hasText: "6 · Volar" }).waitFor();
-  assert(requests.some((path) => path.endsWith("/ts6/typescript.js")));
-  assert(!requests.some((path) => /tsc-.*\.wasm$/.test(path)));
-  assert.deepEqual(errors, []);
-  console.log("Default TS 6 worker started without WASM");
-
   await page.route("**/tsc-*.wasm", (route) => route.fulfill({ status: 503 }));
-  await page.goto(url + "?ts=7");
+  await page.goto(url);
   await page
     .getByRole("status")
-    .filter({ hasText: "6 · Volar (7.1 unavailable)" })
+    .filter({ hasText: "Language server unavailable" })
     .waitFor();
-  await checkHealthDiagnostic();
-  assert(
-    requests.every((path) => !path.startsWith("http") || path.startsWith(url)),
-  );
-  console.log("WASM startup failure fell back to local TS 6");
+  console.log("WASM startup failure reported");
 } catch (error) {
   const page = browser?.contexts()[0].pages()[0];
   if (page)

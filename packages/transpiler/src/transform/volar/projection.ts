@@ -1,6 +1,4 @@
-import { COMPLETION_ANCHOR_DATA, PROGRAM_MAPPING_DATA } from "./mappings.ts";
 import type { PrintResult } from "espolar";
-import type { CodeInformation } from "@volar/language-core";
 import type { TypingTranspileState } from "./walker.ts";
 
 export interface ProjectionSegment {
@@ -18,6 +16,13 @@ export interface ProjectionDecoration {
   kind: "gtsAttribute" | "literalFromId" | "directActionStub";
 }
 
+export type MappingKind =
+  | "program"
+  | "source"
+  | "completion"
+  | "diagnostic"
+  | ProjectionDecoration["kind"];
+
 export interface Projection {
   text: string;
   segments: ProjectionSegment[];
@@ -26,7 +31,7 @@ export interface Projection {
 
 export function normalizeProjection(
   source: string,
-  { code, mappings }: PrintResult<CodeInformation>,
+  { code, mappings }: PrintResult<MappingKind>,
   diagnosticSpans: TypingTranspileState["diagnosticSpans"],
 ): Projection {
   const segments: ProjectionSegment[] = [];
@@ -34,26 +39,22 @@ export function normalizeProjection(
   for (const m of mappings) {
     // Ignore the fallback Program mapping emitted for a file with no
     // source writes. It would cover the synthesized imports as well.
-    if (m.data === PROGRAM_MAPPING_DATA) continue;
-    const anchor = m.data === COMPLETION_ANCHOR_DATA;
+    if (m.data === "program") continue;
+    const anchor = m.data === "completion";
     if (m.generatedEnd === m.generatedStart && !anchor) continue;
     const start = Math.min(m.sourceStart, source.length);
     const end = Math.min(m.sourceEnd, source.length);
     const data = m.data;
-    if (data.directActionStub || data.literalFromId || data.gtsAttribute) {
-      decorations.push({
-        start,
-        end,
-        kind: data.directActionStub
-          ? "directActionStub"
-          : data.literalFromId
-            ? "literalFromId"
-            : "gtsAttribute",
-      });
+    if (
+      data === "gtsAttribute" ||
+      data === "literalFromId" ||
+      data === "directActionStub"
+    ) {
+      decorations.push({ start, end, kind: data });
     }
     const text = code.slice(m.generatedStart, m.generatedEnd);
     const exact = text === source.slice(start, end);
-    const diagnostic = !data.completion || data.directActionStub;
+    const diagnostic = data === "diagnostic" || data === "directActionStub";
     let usage: ProjectionSegment["usage"] = "source";
     if (anchor) usage = "completion";
     else if (diagnostic) usage = "diagnostic";

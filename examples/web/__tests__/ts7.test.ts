@@ -3,13 +3,14 @@ import { test, expect, vi } from "vitest";
 import type {
   CompletionList,
   CompletionItem,
+  FullDocumentDiagnosticReport,
   InitializeResult,
   SemanticTokens,
   SignatureHelp,
 } from "vscode-languageclient/browser.js";
 import { sourceFiles } from "../src/workspace.ts";
 
-test("the TS 7 Worker serves GTS tokens, lenses and typing triggers without Monaco", async ({
+test("the two Workers expose independent LSP features without Monaco", async ({
   onTestFinished,
 }) => {
   const wasm = readFileSync(
@@ -18,54 +19,69 @@ test("the TS 7 Worker serves GTS tokens, lenses and typing triggers without Mona
     ),
   );
   vi.stubGlobal("fetch", async () => new Response(wasm));
-  const worker = {
-    onmessage: (_event: { data?: unknown; ports?: unknown[] }) => {},
-    postMessage,
-  };
-  vi.stubGlobal("self", worker);
-  onTestFinished(() => {
-    vi.unstubAllGlobals();
-  });
+  onTestFinished(() => vi.unstubAllGlobals());
 
-  let id = 0;
-  interface Reply {
-    method?: string;
-    id?: number;
-    result?: unknown;
-    error?: unknown;
-  }
-  const pending = new Map<number, (reply: Reply) => void>();
-  function send(message: object) {
-    worker.onmessage({ data: { jsonrpc: "2.0", ...message } });
-  }
-  function request<T>(method: string, params?: object) {
-    return new Promise<T>((resolve, reject) => {
-      pending.set(++id, (reply) =>
-        reply.error ? reject(reply.error) : resolve(reply.result as T),
-      );
-      send({ method, params, id });
-    });
-  }
-  function postMessage(message: Reply) {
-    if (message.id == null) return;
-    if (message.method) {
-      queueMicrotask(() => send({ id: message.id, result: null }));
-      return;
+  let pipe: string;
+  const connect = vi.fn(() => ({ pipe }));
+  function createWorker() {
+    const worker = {
+      onmessage: (_event: { data?: unknown; ports?: unknown[] }) => {},
+      addEventListener() {},
+      postMessage,
+    };
+    vi.stubGlobal("self", worker);
+    let id = 0;
+    interface Reply {
+      method?: string;
+      id?: number;
+      result?: unknown;
+      error?: unknown;
     }
-    pending.get(message.id)?.(message);
-    pending.delete(message.id);
+    const pending = new Map<number, (reply: Reply) => void>();
+    function send(message: object) {
+      worker.onmessage({ data: { jsonrpc: "2.0", ...message } });
+    }
+    function request<T>(method: string, params?: object) {
+      return new Promise<T>((resolve, reject) => {
+        pending.set(++id, (reply) =>
+          reply.error ? reject(reply.error) : resolve(reply.result as T),
+        );
+        send({ method, params, id });
+      });
+    }
+    function postMessage(message: Reply) {
+      if (message.id == null) return;
+      if (message.method) {
+        const result =
+          message.method === "gamingTs/TypescriptApiConnection"
+            ? connect()
+            : null;
+        queueMicrotask(() => send({ id: message.id, result }));
+        return;
+      }
+      pending.get(message.id)?.(message);
+      pending.delete(message.id);
+    }
+    return { worker, send, request };
   }
+  const dsl = createWorker();
+  await import("../src/server.worker.ts");
+  const ts = createWorker();
   await import("../src/ts7.worker.ts");
   const ready = vi.fn();
-  await worker.onmessage({ ports: [{ postMessage: ready }] });
-  expect(ready).toHaveBeenCalledWith({ ready: true });
-  const { capabilities } = await request<InitializeResult>("initialize", {
+  await ts.worker.onmessage({ ports: [{ postMessage: ready }] });
+  expect(ready).toHaveBeenCalledWith({ ready: true, pipe: expect.any(String) });
+  pipe = ready.mock.calls[0][0].pipe;
+  const init = {
     processId: null,
     rootUri: "file:///workspace",
     initializationOptions: { runExternalCode: true },
     capabilities: {
       textDocument: {
         codeLens: {},
+        diagnostic: {},
+        signatureHelp: {},
+        completion: {},
         semanticTokens: {
           requests: { full: true },
           tokenTypes: ["method", "variable", "string"],
@@ -74,7 +90,16 @@ test("the TS 7 Worker serves GTS tokens, lenses and typing triggers without Mona
         },
       },
     },
-  });
+  };
+  const native = await ts.request<InitializeResult>("initialize", init);
+  const { capabilities } = await dsl.request<InitializeResult>(
+    "initialize",
+    init,
+  );
+  function send(message: object) {
+    ts.send(message);
+    dsl.send(message);
+  }
   send({ method: "initialized", params: {} });
   const path = "/workspace/example.gts";
   const text = sourceFiles[path];
@@ -91,11 +116,12 @@ test("the TS 7 Worker serves GTS tokens, lenses and typing triggers without Mona
     },
   });
   onTestFinished(async () => {
-    await request("shutdown");
+    await dsl.request("shutdown");
+    await ts.request("shutdown");
     send({ method: "exit" });
   });
 
-  const { data } = await request<SemanticTokens>(
+  const { data } = await dsl.request<SemanticTokens>(
     "textDocument/semanticTokens/full",
     { textDocument },
   );
@@ -104,13 +130,19 @@ test("the TS 7 Worker serves GTS tokens, lenses and typing triggers without Mona
   expect(data.some((n: number, i: number) => i % 5 === 4 && n & gts)).toBe(
     true,
   );
+  const nativeLegend = native.capabilities.semanticTokensProvider!.legend;
+  expect(nativeLegend.tokenModifiers).not.toContain("gtsAttribute");
+  expect(legend.tokenTypes).not.toContain("variable");
+  const tokens = await ts.request<SemanticTokens>(
+    "textDocument/semanticTokens/full",
+    { textDocument },
+  );
   expect(
-    data.some(
-      (n: number, i: number) =>
-        i % 5 === 3 && legend.tokenTypes[n] === "variable",
+    tokens.data.some(
+      (n, i) => i % 5 === 3 && nativeLegend.tokenTypes[n] === "variable",
     ),
   ).toBe(true);
-  const lenses = await request("textDocument/codeLens", { textDocument });
+  const lenses = await dsl.request("textDocument/codeLens", { textDocument });
   expect(lenses).toContainEqual(
     expect.objectContaining({ command: { title: "~action", command: "" } }),
   );
@@ -129,16 +161,19 @@ test("the TS 7 Worker serves GTS tokens, lenses and typing triggers without Mona
   }
   const lines = text.split("\n");
   const health = lines.findIndex((line) => line.includes("health 10;"));
-  const signature = await request<SignatureHelp>("textDocument/signatureHelp", {
-    textDocument,
-    position: insert(health, lines[health].indexOf("health") + 6, " "),
-    context: { triggerKind: 2, triggerCharacter: " ", isRetrigger: false },
-  });
+  const signature = await dsl.request<SignatureHelp>(
+    "textDocument/signatureHelp",
+    {
+      textDocument,
+      position: insert(health, lines[health].indexOf("health") + 6, " "),
+      context: { triggerKind: 2, triggerCharacter: " ", isRetrigger: false },
+    },
+  );
   expect(signature.signatures[0].label).toContain("health(value: number)");
   const action = lines.findIndex((line) =>
     line.includes("const a = :getVariable"),
   );
-  const list = await request<CompletionList | CompletionItem[]>(
+  const list = await dsl.request<CompletionList | CompletionItem[]>(
     "textDocument/completion",
     {
       textDocument,
@@ -151,4 +186,22 @@ test("the TS 7 Worker serves GTS tokens, lenses and typing triggers without Mona
   );
   expect(labels).toContain("damage");
   expect(labels).not.toContain("~action");
+  send({
+    method: "textDocument/didChange",
+    params: {
+      textDocument: { ...textDocument, version: ++version },
+      contentChanges: [{ text: "define character { health" }],
+    },
+  });
+  const diagnostics = await Promise.all(
+    [ts, dsl].map(({ request }) =>
+      request<FullDocumentDiagnosticReport>("textDocument/diagnostic", {
+        textDocument,
+      }),
+    ),
+  );
+  expect(diagnostics.flatMap(({ items }) => items)).toMatchObject([
+    { source: "gts", code: 1 },
+  ]);
+  expect(connect).toHaveBeenCalledTimes(1);
 });

@@ -12,21 +12,6 @@
     "./browser": {
       "development": "./src/browser.ts",
       "default": "./dist/browser.js"
-    },
-    "./ts7": {
-      "types": "./dist/ts7.d.ts",
-      "development": "./src/ts7.ts",
-      "default": "./dist/ts7.js"
-    },
-    "./dsl": {
-      "types": "./dist/dsl.d.ts",
-      "development": "./src/dsl.ts",
-      "default": "./dist/dsl.js"
-    },
-    "./completion": {
-      "types": "./dist/completion.d.ts",
-      "development": "./src/completion.ts",
-      "default": "./dist/completion.js"
     }
   },
   "bin": {
@@ -41,21 +26,15 @@
     "build": "tsdown"
   },
   "dependencies": {
-    "@gi-tcg/gts-language-plugin": "workspace:*",
     "@gi-tcg/gts-transpiler": "workspace:*",
-    "@volar/language-server": "~2.4.0",
-    "@volar/language-server-v3": "npm:@volar/language-server@3.0.0-alpha.1",
-    "@volar/language-service-v3": "npm:@volar/language-service@3.0.0-alpha.1",
-    "@zenfs/core": "^2.5.0",
-    "path-browserify-esm": "^1.0.6",
-    "volar-service-typescript": "volar-2.4",
-    "vscode-jsonrpc": "8.2.0",
+    "@volar/language-server": "3.0.0-alpha.1",
     "vscode-languageserver-textdocument": "^1.0.12",
     "vscode-uri": "^3.0.8"
   },
   "devDependencies": {
     "@gi-tcg/gts-content-mapper": "workspace:*",
     "@types/node": "^24.3.0",
-    "typescript": "catalog:"
+    "typescript": "catalog:",
+    "vscode-jsonrpc": "8.2.0"
   }
 }

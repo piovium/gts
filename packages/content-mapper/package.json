@@ -19,7 +19,7 @@
   "scripts": {
     "build": "tsdown",
     "test": "vitest",
-    "check:example": "tsc -p ../../examples/local/tsconfig.ts7.json --runExternalCode"
+    "check:example": "tsc -p ../../examples/local/tsconfig.json --runExternalCode"
   },
   "dependencies": {
     "@gi-tcg/gts-transpiler": "workspace:*",
@@ -28,6 +28,6 @@
   "devDependencies": {
     "@gytx-ai-slops/ts-browser-content-mapper": "~0.1.1",
     "@types/node": "^24.3.0",
-    "typescript": "7.1.2"
+    "typescript": "catalog:"
   }
 }

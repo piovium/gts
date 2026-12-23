@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { test, expect } from "vitest";
-import { projectGts, transpileForVolar } from "../src/index.ts";
+import { projectGts } from "../src/index.ts";
 
 const example = readFileSync(
   new URL("../../../examples/local/test.gts", import.meta.url),
@@ -30,7 +30,7 @@ test.each([true, false])(
       "define support { cost 1; : }",
     ]) {
       const { text, segments } = projectGts(content, "test.gts", options);
-      expect(text).toBe(transpileForVolar(content, "test.gts", options).code);
+      expect(text).toContain("__gts_root_vm");
       let end = 0;
       for (const s of segments) {
         expect(s.virtualStart).toBeGreaterThanOrEqual(end);

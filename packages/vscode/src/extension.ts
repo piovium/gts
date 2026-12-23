@@ -1,123 +1,96 @@
-import type {
-  BaseLanguageClient,
-  LanguageClientOptions,
-  ServerOptions,
-} from "@volar/vscode/node";
-import { activateNative } from "./native";
 import * as vscode from "vscode";
-import { patchTypeScriptExtension } from "./patch";
-import { registerDecorations } from "@gi-tcg/gts-language-client-code/decoration";
-import { configurePrettier } from "./formatter";
+import { LanguageClient, TransportKind } from "vscode-languageclient/node.js";
+import type { ExtensionAPI, TypeScriptSDK } from "typescript/vscode";
 
-let client: BaseLanguageClient;
-
-export async function activate(context: vscode.ExtensionContext) {
-  context.subscriptions.push(...registerDecorations(vscode));
-  if (!vscode.workspace.isTrusted || (await activateNative(context))) return;
-
-  const shouldRestart = !patchTypeScriptExtension();
-  const serverProtocol = await import("@volar/language-server/protocol.js");
-  const {
-    activateAutoInsertion,
-    CloseAction,
-    createLabsInfo,
-    ErrorAction,
-    getTsdk,
-  } = await import("@volar/vscode");
-  const { LanguageClient, TransportKind } = await import("@volar/vscode/node");
-  if (shouldRestart) {
-    // Check if we've already prompted for reload in this session
-    const hasPromptedReload = context.globalState.get(
-      "GamingTS.hasPromptedReload",
-      false,
+async function registerTypeScript(context: vscode.ExtensionContext) {
+  if (
+    !vscode.workspace
+      .getConfiguration("js/ts")
+      .get("contentMappers.enabled", true)
+  ) {
+    return () => null;
+  }
+  const extension = vscode.extensions.getExtension<ExtensionAPI | undefined>(
+    "TypeScriptTeam.native-preview",
+  );
+  const api = await extension?.activate().then(
+    (api) => api,
+    (error) => {
+      console.error(error);
+      return undefined;
+    },
+  );
+  if (!api?.registerContentMappers || !api.onLanguageServerInitialized) {
+    void vscode.window.showWarningMessage(
+      "Enable TypeScript 7.1 Native Preview for type-aware GamingTS features.",
     );
-    if (!hasPromptedReload) {
-      // Mark that we've prompted to avoid repeated prompts
-      await context.globalState.update("GamingTS.hasPromptedReload", true);
-      // Prompt user to restart extension host for full TypeScript integration
-      vscode.window
-        .showInformationMessage(
-          "GamingTS extension needs to restart extensions to enable full TypeScript integration.",
-          "Restart Extensions",
-          "Later",
-        )
-        .then((selection) => {
-          if (selection === "Restart Extensions") {
-            vscode.commands.executeCommand(
-              "workbench.action.restartExtensionHost",
-            );
-          }
-        });
-    }
+    return () => null;
   }
 
-  const serverModule = vscode.Uri.joinPath(
-    context.extensionUri,
-    "dist",
-    "server.js",
-  );
-  const runOptions = { execArgv: <string[]>[] };
-  const debugOptions = { execArgv: ["--nolazy", "--inspect=" + 6009] };
-  const serverOptions: ServerOptions = {
-    run: {
-      module: serverModule.fsPath,
-      transport: TransportKind.ipc,
-      options: runOptions,
-    },
-    debug: {
-      module: serverModule.fsPath,
-      transport: TransportKind.ipc,
-      options: debugOptions,
-    },
-  };
-  const clientOptions: LanguageClientOptions = {
-    documentSelector: [{ language: "gaming-ts" }],
-    initializationOptions: {
-      typescript: {
-        tsdk: (await getTsdk(context))!.tsdk,
-      },
-    },
-    errorHandler: {
-      error: (error, message, count) => {
-        console.error("Language server error:", error, message, count);
-        return { action: ErrorAction.Continue };
-      },
-      closed: () => {
-        console.warn("Language server connection closed");
-        return { action: CloseAction.Restart };
-      },
-    },
-  };
-  client = new LanguageClient(
-    "gts-language-server",
-    "GamingTS Language Server",
-    serverOptions,
-    clientOptions,
-  );
-  await client.start();
-
-  activateAutoInsertion("gaming-ts", client);
-  await configurePrettier();
-
+  const first = Promise.withResolvers<TypeScriptSDK>();
+  let latest: TypeScriptSDK | undefined;
   context.subscriptions.push(
-    vscode.commands.registerCommand("gaming-ts.restart-server", async () => {
-      await vscode.commands.executeCommand("typescript.restartTsServer");
-      await client.stop();
-      client.outputChannel.clear();
-      await client.start();
-      vscode.window.showInformationMessage(
-        "GamingTS language server restarted.",
-      );
+    api.onLanguageServerInitialized((sdk) => {
+      latest = sdk;
+      first.resolve(sdk);
     }),
+    api.registerContentMappers(context.extension.id, [
+      {
+        extensions: [".gts"],
+        inferredProjectContribution: {
+          manifest: {
+            name: "@gi-tcg/gts-content-mapper",
+            version: context.extension.packageJSON.version,
+            cwd: context.extensionUri,
+            exec: ["node", "dist/mapper.js"],
+            dynamicConfig: true,
+            extensions: [".gts"],
+          },
+        },
+      },
+    ]),
   );
-
-  // support for https://marketplace.visualstudio.com/items?itemName=johnsoncodehk.volarjs-labs
-  // ref: https://twitter.com/johnsoncodehk/status/1656126976774791168
-  const labsInfo = createLabsInfo(serverProtocol);
-  labsInfo.addLanguageClient(client);
-  return labsInfo.extensionExports;
+  return async () => {
+    const sdk = latest ?? (await first.promise);
+    if (!sdk.packageJsonPath) {
+      throw new Error(
+        "Select a TypeScript 7.1 installation with its API package.",
+      );
+    }
+    return {
+      pipe: await sdk.initializeAPIConnection(),
+      packageJsonPath: sdk.packageJsonPath,
+    };
+  };
 }
 
-export function deactivate(): Thenable<any> | undefined {
-  return client?.stop();
+export async function activate(context: vscode.ExtensionContext) {
+  if (!vscode.workspace.isTrusted) return;
+  const getConnection = await registerTypeScript(context);
+  const client = new LanguageClient(
+    "gts-dsl",
+    "GamingTS Language Server",
+    {
+      module: vscode.Uri.joinPath(context.extensionUri, "dist", "server.js")
+        .fsPath,
+      transport: TransportKind.ipc,
+    },
+    { documentSelector: [{ language: "gaming-ts" }] },
+  );
+  context.subscriptions.push(
+    client,
+    client.onRequest("gamingTs/TypescriptApiConnection", getConnection),
+    vscode.commands.registerCommand("gaming-ts.restart-server", async () => {
+      if (
+        vscode.extensions.getExtension("TypeScriptTeam.native-preview")
+          ?.isActive
+      ) {
+        await vscode.commands.executeCommand(
+          "typescript.native-preview.restart",
+        );
+      }
+      await client.restart();
+    }),
+  );
+  await client.start();
 }

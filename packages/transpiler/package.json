@@ -31,7 +31,6 @@
     "@types/estree": "^1.0.9"
   },
   "devDependencies": {
-    "@types/node": "^24.3.0",
-    "@volar/language-core": "^2.4.27"
+    "@types/node": "^24.3.0"
   }
 }

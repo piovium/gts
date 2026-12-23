@@ -1,217 +1,99 @@
-/// <reference lib="webworker" />
 import {
   createConnection,
   createServer,
-  createTypeScriptProject,
-  Diagnostic,
-  FileType,
-  loadTsdkByUrl,
-  type InitializeParams,
+  createSimpleProject,
+  type CompletionItem,
+  type CompletionList,
+  type FullDocumentDiagnosticReport,
+  type SignatureHelp,
+  type TextDocumentIdentifier,
+  type Position,
 } from "@volar/language-server/browser.js";
-import { createGtsLanguagePlugin } from "@gi-tcg/gts-language-plugin";
-import path from "path-browserify-esm";
-import { type GtsConfig } from "@gi-tcg/gts-transpiler";
-import { fs as memfs } from "@zenfs/core";
-import type ts from "typescript";
-import zenFsProvider from "./zen_fs_provider.ts";
-import { createLanguageServicePlugins } from "./services/index.ts";
-import { PROJECT_FILE_WATCH_PATTERNS } from "./file_watcher.ts";
-
-export interface GtsLanguageServerBrowserInitializationOptions {
-  tsdkUrl?: string;
-  inlineGtsConfig?: GtsConfig;
-  inlineCompilerOptions?: ts.CompilerOptions;
-  fs?: Record<string, string>;
-}
+import { createGtsService, type TypeScriptQueries } from "./plugin.ts";
 
 const connection = createConnection();
 const server = createServer(connection);
-let projectFileWatcher: { dispose(): void } | undefined;
 
-server.fileSystem.install("file", zenFsProvider(memfs));
-
-connection.listen();
-
-connection.onInitialize(
-  async (
-    params: Omit<InitializeParams, "initializationOptions"> & {
-      initializationOptions?: GtsLanguageServerBrowserInitializationOptions;
-    },
-  ) => {
-    const {
-      tsdkUrl = "https://cdn.jsdelivr.net/npm/typescript@6.0.3/lib",
-      fs = {},
-      inlineGtsConfig = {},
-      inlineCompilerOptions = {},
-    } = params.initializationOptions ?? {};
-    const tsdk = await loadTsdkByUrl(tsdkUrl, params.locale);
-    await loadLibs(tsdkUrl);
-    for (const [filepath, content] of Object.entries(fs)) {
-      memfs.mkdirSync(path.dirname(filepath), { recursive: true });
-      memfs.writeFileSync(filepath, content);
-    }
-    return server.initialize(
-      params,
-      createTypeScriptProject(
-        tsdk.typescript,
-        tsdk.diagnosticMessages,
-        ({ env }) => {
-          return {
-            languagePlugins: [
-              createGtsLanguagePlugin(tsdk.typescript, inlineGtsConfig),
-            ],
-          };
-        },
-      ),
-      createLanguageServicePlugins(tsdk.typescript),
-    );
-  },
-);
-
-connection.onInitialized(async () => {
-  server.initialized();
-  projectFileWatcher = await server.fileWatcher.watchFiles(PROJECT_FILE_WATCH_PATTERNS);
-});
-
-connection.onShutdown(() => {
-  projectFileWatcher?.dispose();
-  server.shutdown();
-});
-
-self.addEventListener("error", (event) => {
-  console.error("Uncaught exception:", event.error);
-});
-
-self.addEventListener("unhandledrejection", (event) => {
-  console.error(
-    "Unhandled rejection at:",
-    event.promise,
-    "reason:",
-    event.reason,
-  );
-});
-
-async function loadLibs(tsdkUrl: string) {
-  memfs.mkdirSync("/node_modules/typescript/lib", { recursive: true });
-  const libs = await Promise.all(
-    ALL_LIBS.map((lib) =>
-      fetch(`${tsdkUrl}/${lib}`)
-        .then((res) => res.text())
-        .then((content) => [lib, content] as const),
-    ),
-  );
-  for (const [lib, content] of libs) {
-    memfs.writeFileSync(`/node_modules/typescript/lib/${lib}`, content);
-  }
+// WASM cannot open a native SDK socket. The workers exchange queries
+// over a private channel, separate from the editor's LSP.
+let channel: ReturnType<typeof openChannel> | undefined;
+let nextId = 0;
+async function openChannel() {
+  const info = await connection
+    .sendRequest<{ pipe: string } | null>("gamingTs/TypescriptApiConnection")
+    .catch(() => null);
+  if (info) return new BroadcastChannel(info.pipe);
 }
 
-const ALL_LIBS = [
-  "lib.d.ts",
-  "lib.decorators.d.ts",
-  "lib.decorators.legacy.d.ts",
-  "lib.dom.asynciterable.d.ts",
-  "lib.dom.d.ts",
-  "lib.dom.iterable.d.ts",
-  "lib.es2015.collection.d.ts",
-  "lib.es2015.core.d.ts",
-  "lib.es2015.d.ts",
-  "lib.es2015.generator.d.ts",
-  "lib.es2015.iterable.d.ts",
-  "lib.es2015.promise.d.ts",
-  "lib.es2015.proxy.d.ts",
-  "lib.es2015.reflect.d.ts",
-  "lib.es2015.symbol.d.ts",
-  "lib.es2015.symbol.wellknown.d.ts",
-  "lib.es2016.array.include.d.ts",
-  "lib.es2016.d.ts",
-  "lib.es2016.full.d.ts",
-  "lib.es2016.intl.d.ts",
-  "lib.es2017.arraybuffer.d.ts",
-  "lib.es2017.d.ts",
-  "lib.es2017.date.d.ts",
-  "lib.es2017.full.d.ts",
-  "lib.es2017.intl.d.ts",
-  "lib.es2017.object.d.ts",
-  "lib.es2017.sharedmemory.d.ts",
-  "lib.es2017.string.d.ts",
-  "lib.es2017.typedarrays.d.ts",
-  "lib.es2018.asyncgenerator.d.ts",
-  "lib.es2018.asynciterable.d.ts",
-  "lib.es2018.d.ts",
-  "lib.es2018.full.d.ts",
-  "lib.es2018.intl.d.ts",
-  "lib.es2018.promise.d.ts",
-  "lib.es2018.regexp.d.ts",
-  "lib.es2019.array.d.ts",
-  "lib.es2019.d.ts",
-  "lib.es2019.full.d.ts",
-  "lib.es2019.intl.d.ts",
-  "lib.es2019.object.d.ts",
-  "lib.es2019.string.d.ts",
-  "lib.es2019.symbol.d.ts",
-  "lib.es2020.bigint.d.ts",
-  "lib.es2020.d.ts",
-  "lib.es2020.date.d.ts",
-  "lib.es2020.full.d.ts",
-  "lib.es2020.intl.d.ts",
-  "lib.es2020.number.d.ts",
-  "lib.es2020.promise.d.ts",
-  "lib.es2020.sharedmemory.d.ts",
-  "lib.es2020.string.d.ts",
-  "lib.es2020.symbol.wellknown.d.ts",
-  "lib.es2021.d.ts",
-  "lib.es2021.full.d.ts",
-  "lib.es2021.intl.d.ts",
-  "lib.es2021.promise.d.ts",
-  "lib.es2021.string.d.ts",
-  "lib.es2021.weakref.d.ts",
-  "lib.es2022.array.d.ts",
-  "lib.es2022.d.ts",
-  "lib.es2022.error.d.ts",
-  "lib.es2022.full.d.ts",
-  "lib.es2022.intl.d.ts",
-  "lib.es2022.object.d.ts",
-  "lib.es2022.regexp.d.ts",
-  "lib.es2022.string.d.ts",
-  "lib.es2023.array.d.ts",
-  "lib.es2023.collection.d.ts",
-  "lib.es2023.d.ts",
-  "lib.es2023.full.d.ts",
-  "lib.es2023.intl.d.ts",
-  "lib.es2024.arraybuffer.d.ts",
-  "lib.es2024.collection.d.ts",
-  "lib.es2024.d.ts",
-  "lib.es2024.full.d.ts",
-  "lib.es2024.object.d.ts",
-  "lib.es2024.promise.d.ts",
-  "lib.es2024.regexp.d.ts",
-  "lib.es2024.sharedmemory.d.ts",
-  "lib.es2024.string.d.ts",
-  "lib.es2025.collection.d.ts",
-  "lib.es2025.d.ts",
-  "lib.es2025.float16.d.ts",
-  "lib.es2025.full.d.ts",
-  "lib.es2025.intl.d.ts",
-  "lib.es2025.iterator.d.ts",
-  "lib.es2025.promise.d.ts",
-  "lib.es2025.regexp.d.ts",
-  "lib.es5.d.ts",
-  "lib.es6.d.ts",
-  "lib.esnext.array.d.ts",
-  "lib.esnext.collection.d.ts",
-  "lib.esnext.d.ts",
-  "lib.esnext.date.d.ts",
-  "lib.esnext.decorators.d.ts",
-  "lib.esnext.disposable.d.ts",
-  "lib.esnext.error.d.ts",
-  "lib.esnext.full.d.ts",
-  "lib.esnext.intl.d.ts",
-  "lib.esnext.sharedmemory.d.ts",
-  "lib.esnext.temporal.d.ts",
-  "lib.esnext.typedarrays.d.ts",
-  "lib.scripthost.d.ts",
-  "lib.webworker.asynciterable.d.ts",
-  "lib.webworker.d.ts",
-  "lib.webworker.importscripts.d.ts",
-  "lib.webworker.iterable.d.ts",
-];
+async function query<T>(
+  method: string,
+  params: { textDocument: TextDocumentIdentifier; position?: Position },
+) {
+  const current = (channel ??= openChannel());
+  const port = await current;
+  if (!port) {
+    if (current === channel) channel = undefined;
+    return;
+  }
+  const id = ++nextId;
+  return new Promise<T | undefined>((resolve) => {
+    const finish = (result?: T) => {
+      clearTimeout(timeout);
+      port.removeEventListener("message", receive);
+      resolve(result);
+    };
+    const receive = ({ data }: MessageEvent) => {
+      if (data.id === id) finish(data.result);
+    };
+    const timeout = setTimeout(finish, 5000);
+    port.addEventListener("message", receive);
+    port.postMessage({ id, method, params });
+  });
+}
+
+const queries: TypeScriptQueries = {
+  async completions({ uri }, position) {
+    const result = await query<CompletionList | CompletionItem[]>(
+      "textDocument/completion",
+      { textDocument: { uri }, position },
+    );
+    return Array.isArray(result)
+      ? { isIncomplete: false, items: result }
+      : result;
+  },
+  signatureHelp({ uri }, position) {
+    return query<SignatureHelp>("textDocument/signatureHelp", {
+      textDocument: { uri },
+      position,
+    });
+  },
+  async reportsDiagnostic({ uri }, diagnostic) {
+    const report = await query<FullDocumentDiagnosticReport>(
+      "textDocument/diagnostic",
+      {
+        textDocument: { uri },
+      },
+    );
+    return report?.items?.some(
+      (d) =>
+        d.source === diagnostic.source &&
+        d.code === diagnostic.code &&
+        d.message === diagnostic.message,
+    );
+  },
+  async dispose() {
+    (await channel)?.close();
+  },
+};
+
+connection.onInitialize((params) =>
+  server.initialize(params, createSimpleProject([]), [
+    createGtsService(queries),
+  ]),
+);
+connection.onInitialized(() => server.initialized());
+connection.onShutdown(async () => {
+  server.shutdown();
+  await queries.dispose();
+});
+connection.listen();

@@ -13,7 +13,8 @@ GTS 工具链需要以下 npm 包：
 - `@gi-tcg/gts-transpiler` — transpiler 核心
 - `@gi-tcg/gts-runtime` — 运行时库
 - `@gi-tcg/unplugin-gts` — 构建插件（vite、esbuild 等）
-- `@gi-tcg/gtsc` — CLI 类型检查（可选）
+- `typescript` 7.1+ 和 `@gi-tcg/gts-content-mapper` — 类型检查与编辑器支持
+- `@gi-tcg/gtsc` — 调用项目的 TypeScript 编译器（可选）
 
 此外，你还需要一个 **Provider** 包——它定义了你的游戏领域的 ViewModel（即可用的 `define` 属性和快捷函数）。以七圣召唤为例，Provider 来自 `genius-invokation` 项目的 `@gi-tcg/core` 包。
 
@@ -32,6 +33,19 @@ GTS 工具链需要以下 npm 包：
 
 - `providerImportSource` — Provider 包的路径前缀，将从此路径的 `/vm` 子路径导入 root ViewModel
 - `runtimeImportSource` — Runtime 函数（`createDefine`、`createBinding`）的导入源
+
+### 配置类型检查
+
+在 `tsconfig.json` 顶层注册 mapper，并确保 `include` 覆盖项目里的 `.gts` 文件。
+
+```json
+{
+  "contentMappers": [{ "package": "@gi-tcg/gts-content-mapper" }],
+  "include": ["src/**/*.ts", "src/**/*.gts"]
+}
+```
+
+在可信项目中执行 `pnpm exec tsc --noEmit --runExternalCode`。VS Code 用户可启用 TypeScript Native Preview 和 GamingTS 扩展。其他编辑器可按[双语言服务接入说明](/docs/internal/language-tooling)配置。
 
 ### 构建集成
 

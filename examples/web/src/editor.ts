@@ -22,8 +22,6 @@ import { sourceFiles, workspaceFiles } from "./workspace.ts";
 import { startClient } from "./client.ts";
 import GTS_LANGUAGE_CONFIG from "gamingts-vscode/language-configuration?raw";
 import GTS_SYNTAXES from "gamingts-vscode/syntaxes?raw";
-import type { RegisterLocalProcessExtensionResult } from "@codingame/monaco-vscode-api/extensions";
-import { registerDecorations } from "@gi-tcg/gts-language-client-code/decoration";
 
 const GTS_LANGUAGE_ID = "gaming-ts";
 const setupVscodeApiConfig = (): MonacoVscodeApiConfig => {
@@ -118,11 +116,6 @@ const setupVscodeApiConfig = (): MonacoVscodeApiConfig => {
 };
 
 export async function setupEditor(container: HTMLElement) {
-  const ts7 = new URLSearchParams(location.search).get("ts") === "7";
-  const toggle = document.getElementById("switch") as HTMLAnchorElement;
-  toggle.href = ts7 ? "?ts=6" : "?ts=7";
-  toggle.textContent = ts7 ? "Use TS 6" : "Try TS 7.1";
-
   const files = new RegisteredFileSystemProvider(false);
   for (const [path, text] of Object.entries(workspaceFiles())) {
     files.registerFile(new RegisteredMemoryFile(monaco.Uri.file(path), text));
@@ -135,10 +128,6 @@ export async function setupEditor(container: HTMLElement) {
   };
   const wrapper = new MonacoVscodeApiWrapper(config);
   await wrapper.start();
-  const extension = wrapper.getExtensionRegisterResult(
-    "gts-monaco",
-  ) as RegisterLocalProcessExtensionResult;
-  const decorations = registerDecorations(await extension.getApi());
   monaco.languages.register({ id: "typescript", extensions: [".ts"] });
   const editor = monaco.editor.create(container, {
     model: null,
@@ -169,13 +158,12 @@ export async function setupEditor(container: HTMLElement) {
   }
   editor.setModel(models[0]);
   editor.focus();
-  const stop = await startClient(ts7, document.getElementById("status")!);
+  const stop = await startClient(document.getElementById("status")!);
   window.addEventListener("pagehide", (event) => {
     if (event.persisted) return;
     void stop();
     editor.dispose();
     models.forEach((model) => model.dispose());
-    decorations.forEach((sub) => sub.dispose());
     overlay.dispose();
   });
 }

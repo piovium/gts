@@ -15,10 +15,12 @@ import { pathToFileURL } from "node:url";
 import { createMessageConnection } from "vscode-jsonrpc/node.js";
 import type {
   CodeLens,
+  CompletionList,
+  SignatureHelp,
   FullDocumentDiagnosticReport,
   InitializeResult,
   SemanticTokens,
-} from "@volar/language-service-v3";
+} from "@volar/language-server";
 import { test, expect } from "vitest";
 
 const root = join(import.meta.dirname, "../../..");
@@ -71,43 +73,85 @@ function installFixture(dir: string) {
   );
 }
 
-test.for(["--ts7", "--gts-only"])(
-  "%s provides GTS features over stdio",
-  async (mode, { onTestFinished }) => {
+test.for([false, true])(
+  "independent Volar server (TS API available: %s)",
+  async (withTs, { onTestFinished }) => {
     const dir = mkdtempSync(join(tmpdir(), "gts-lsp-"));
-    const combined = mode === "--ts7";
-    if (combined) installFixture(dir);
+    if (withTs) installFixture(dir);
     const file = join(dir, "a.gts");
     writeFileSync(file, text);
     const uri = pathToFileURL(file).href;
     const textDocument = { uri };
-    const child = spawn(process.execPath, [bin, "--stdio", mode], {
-      cwd: dir,
-      stdio: ["pipe", "pipe", "inherit"],
-    });
-    const exit = once(child, "exit");
-    const client = createMessageConnection(child.stdout, child.stdin);
-    onTestFinished(() => {
-      client.dispose();
-      if (child.exitCode === null) child.kill();
-      rmSync(dir, { recursive: true, force: true });
-    });
-    client.onRequest((method, params) =>
-      method === "workspace/configuration"
-        ? (params as { items: unknown[] }).items.map(() => null)
-        : null,
+    onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+    function launch(entry: string, ...args: string[]) {
+      const child = spawn(process.execPath, [entry, ...args, "--stdio"], {
+        cwd: dir,
+        stdio: ["pipe", "pipe", "inherit"],
+      });
+      const exit = once(child, "exit");
+      const rpc = createMessageConnection(child.stdout, child.stdin);
+      onTestFinished(() => {
+        rpc.dispose();
+        if (child.exitCode === null) child.kill();
+      });
+      rpc.onRequest((method, params) =>
+        method === "workspace/configuration"
+          ? (params as { items: unknown[] }).items.map(() => null)
+          : null,
+      );
+      rpc.listen();
+      return { rpc, exit };
+    }
+    const { rpc: client, exit } = launch(bin);
+    const packageJsonPath = createRequire(import.meta.url).resolve(
+      "typescript/package.json",
     );
-    client.listen();
+    const rootUri = pathToFileURL(dir).href;
+    async function startTs() {
+      const { rpc } = launch(
+        join(dirname(packageJsonPath), "bin/tsc"),
+        "--lsp",
+      );
+      await rpc.sendRequest("initialize", {
+        processId: process.pid,
+        rootUri,
+        workspaceFolders: [{ uri: rootUri, name: "test" }],
+        initializationOptions: { runExternalCode: true },
+        capabilities: { textDocument: { diagnostic: {} } },
+      });
+      await rpc.sendNotification("initialized", {});
+      await rpc.sendNotification("textDocument/didOpen", {
+        textDocument: { uri, text, languageId: "gaming-ts", version: 1 },
+      });
+      await rpc.sendRequest("textDocument/hover", {
+        textDocument,
+        position: { line: 4, character: 3 },
+      });
+      return rpc;
+    }
+    let ts = withTs ? await startTs() : undefined;
+    let connections = 0;
+    client.onRequest("gamingTs/TypescriptApiConnection", async () => {
+      if (!ts) return null;
+      connections++;
+      const { pipe } = await ts.sendRequest<{ pipe: string }>(
+        "custom/initializeAPISession",
+        {},
+      );
+      return { pipe, packageJsonPath };
+    });
     const { capabilities } = await client.sendRequest<InitializeResult>(
       "initialize",
       {
         processId: process.pid,
         rootUri: pathToFileURL(dir).href,
-        initializationOptions: combined ? { runExternalCode: true } : {},
+
         capabilities: {
           workspace: { diagnostics: { refreshSupport: true } },
           textDocument: {
             diagnostic: {},
+            signatureHelp: {},
+            completion: {},
             codeLens: {},
             semanticTokens: {
               requests: { full: true, range: true },
@@ -150,17 +194,13 @@ test.for(["--ts7", "--gts-only"])(
       { textDocument },
     );
     expect(full.data.length).toBeGreaterThan(scoped.data.length);
-    if (combined) {
-      expect(
-        full.data.some(
-          (v, i) => i % 5 === 3 && legend.tokenTypes[v] === "variable",
-        ),
-      ).toBe(true);
-      expect(capabilities.completionProvider?.triggerCharacters).toContain(":");
-      expect(capabilities.signatureHelpProvider?.triggerCharacters).toContain(
-        " ",
-      );
-    }
+    expect(legend.tokenTypes).not.toContain("variable");
+    expect(capabilities.hoverProvider).toBeUndefined();
+    expect(capabilities.completionProvider?.triggerCharacters).toContain(":");
+    expect(capabilities.signatureHelpProvider?.triggerCharacters).toContain(
+      " ",
+    );
+    expect(connections).toBe(0);
     const lenses = await client.sendRequest<CodeLens[]>(
       "textDocument/codeLens",
       { textDocument },
@@ -177,28 +217,76 @@ test.for(["--ts7", "--gts-only"])(
         "textDocument/diagnostic",
         { textDocument },
       );
-    await client.sendNotification("textDocument/didChange", {
-      textDocument: { uri, version: 2 },
-      contentChanges: [{ text: "// 🎮\r\ndefine character { health" }],
-    });
+    if (ts) {
+      const signature = () =>
+        client.sendRequest<SignatureHelp>("textDocument/signatureHelp", {
+          textDocument,
+          position: { line: 4, character: 9 },
+          context: {
+            triggerKind: 2,
+            triggerCharacter: " ",
+            isRetrigger: false,
+          },
+        });
+      expect((await signature())?.signatures[0].label).toContain(
+        "health(value: number)",
+      );
+      expect(connections).toBe(1);
+      await ts.sendRequest("shutdown");
+      await ts.sendNotification("exit");
+      ts = await startTs();
+      expect((await signature())?.signatures[0].label).toContain(
+        "health(value: number)",
+      );
+      expect(connections).toBe(2);
+    }
+    let version = 1;
+    async function change(text: string) {
+      const data = {
+        textDocument: { uri, version: ++version },
+        contentChanges: [{ text }],
+      };
+      await ts?.sendNotification("textDocument/didChange", data);
+      await client.sendNotification("textDocument/didChange", data);
+      return ts?.sendRequest<FullDocumentDiagnosticReport>(
+        "textDocument/diagnostic",
+        { textDocument },
+      );
+    }
+    if (ts) {
+      await change(
+        'define skill { id 12011 as private WhisperOfWater; variable foo, 2; const a = :getVariable("foo");\n:\n};',
+      );
+      const list = await client.sendRequest<CompletionList>(
+        "textDocument/completion",
+        {
+          textDocument,
+          position: { line: 1, character: 1 },
+          context: { triggerKind: 2, triggerCharacter: ":" },
+        },
+      );
+      const labels = list.items.map((item) => item.label);
+      expect(labels).toContain("damage");
+      expect(labels).not.toContain("~action");
+      expect(connections).toBe(2);
+    }
+    const error = await change("// 🎮\r\ndefine character { health");
     const start = { line: 1, character: 25 };
-    expect((await diagnostics()).items).toMatchObject([
+    const local = await diagnostics();
+    expect([...(error?.items ?? []), ...local.items]).toMatchObject([
       { source: "gts", range: { start, end: start } },
     ]);
-    await client.sendNotification("textDocument/didChange", {
-      textDocument: { uri, version: 3 },
-      contentChanges: [{ range: { start, end: start }, text: " 10; };" }],
-    });
-    const fixed = await diagnostics();
-    expect(fixed.items).toMatchObject(
-      combined ? [{ source: "ts", code: 2345 }] : [],
-    );
+    const fixed = await change("// 🎮\r\ndefine character { health 10; };");
+    expect((await diagnostics()).items).toEqual([]);
+    if (ts) expect(fixed?.items).toMatchObject([{ source: "ts", code: 2345 }]);
     expect(
       await client.sendRequest("textDocument/codeLens", { textDocument }),
     ).toEqual([]);
     await client.sendNotification("textDocument/didClose", { textDocument });
     await client.sendRequest("shutdown");
     await client.sendNotification("exit");
+    await ts?.sendRequest("shutdown");
+    await ts?.sendNotification("exit");
     expect(await exit).toEqual([0, null]);
   },
 );

@@ -78,22 +78,14 @@ export interface TypingTranspileState extends TranspileState {
   literalFromIdentifier: WeakSet<Literal>;
   /** Nodes that are last arguments of a CallExpression */
   lastArgNodes: WeakSet<Node>;
-  /**
-   * The last import declaration and whether it is a generated one.
-   * This declaration marks the TS auto-import insertion point if it's generated.
-   */
-  lastImportDeclaration: [node: ImportDeclaration, generated: boolean] | null;
+  lastImportDeclaration: ImportDeclaration | null;
   /** Nodes that have a diagnostic mappings to the top of the file */
   diagnosticsOnTopNodes: WeakSet<Node>;
-  /** Diagnostic spans are serialized as paired anchors for Volar 2. */
   diagnosticSpans: {
     range: [number, number];
     generatedStart: number;
     length: number;
-    receiverLength?: number;
   }[];
-  /** Character offset after hashbang and file-scope leading comments */
-  contentStartOffset: number;
 }
 
 /**

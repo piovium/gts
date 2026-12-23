@@ -3,8 +3,7 @@
   "version": "0.8.1",
   "type": "module",
   "exports": {
-    "./decoration": "./src/decoration.ts",
-    "./ts7": "./src/ts7.ts"
+    "./decoration": "./src/decoration.ts"
   },
   "files": [
     "src"

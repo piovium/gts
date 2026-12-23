@@ -55,9 +55,8 @@ define summon {
 
 ## Editors using LSP
 
-Run `gts-language-server --stdio --ts7` from a trusted project with TypeScript
-7.1+ and `@gi-tcg/gts-content-mapper` installed. Add the mapper to the top level
-of your `tsconfig.json`.
+Install TypeScript 7.1 or later and `@gi-tcg/gts-content-mapper` in the
+project. Add the mapper at the top level of `tsconfig.json`.
 
 ```json
 {
@@ -66,13 +65,34 @@ of your `tsconfig.json`.
 }
 ```
 
-Use `gaming-ts` for `.gts` and attach related TypeScript files to the same
-server. Set `initializationOptions.runExternalCode` to `true` only if you trust
-the configured mapper. The server combines TypeScript results with GTS
-semantic tokens and `~action` CodeLens. Themes can style the `gtsAttribute`
-modifier.
+Run two independent language servers in the same workspace.
 
-For GTS highlighting, CodeLens and parser diagnostics without a TypeScript
-project, use `gts-language-server --stdio --gts-only`. The original
-`gts-language-server --stdio` mode still uses TypeScript 6 and requires
-`initializationOptions.typescript.tsdk`.
+| Server | Documents | Features |
+| --- | --- | --- |
+| `tsc --lsp --stdio` | TS, JS and GTS | Type checking, navigation, rename, hover, ordinary completions |
+| `gts-language-server --stdio` | GTS | Volar 3 semantic tokens, `~action` CodeLens, parser diagnostics, shortcut completions and attribute signature help |
+
+Send open, change and close notifications for `.gts` files to both servers
+with language ID `gaming-ts`. Enable `initializationOptions.runExternalCode`
+on the TS server only when you trust the project and its mapper.
+
+Register one custom request handler on the GTS client before startup.
+`packageJsonPath` must be the absolute path to the **running TS server's**
+`typescript/package.json`. Return a fresh pipe for every request.
+
+```ts
+gts.onRequest("gamingTs/TypescriptApiConnection", async () => {
+  const { pipe } = await ts.sendRequest("custom/initializeAPISession", {});
+  return { pipe, packageJsonPath };
+});
+```
+
+The GTS server loads the matching SDK and queries the TS server directly.
+The client can return `null` when TS is unavailable. Syntax-based highlighting,
+CodeLens and parser diagnostics work independently. Editors that select a single
+semantic token provider should prefer GamingTS for `.gts` to style
+`method.gtsAttribute` and `string.gtsAttribute`.
+
+For command-line checking in a trusted project, run
+`pnpm exec tsc --noEmit --runExternalCode`. The `gtsc` wrapper forwards flags to
+TypeScript 7.1+.

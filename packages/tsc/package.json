@@ -14,14 +14,10 @@
   "scripts": {
     "build": "tsdown --no-dts --no-fixed-extension"
   },
-  "dependencies": {
-    "@gi-tcg/gts-language-plugin": "workspace:*",
-    "@volar/typescript": "~2.4.0"
-  },
   "devDependencies": {
     "@types/node": "^24.3.0"
   },
   "peerDependencies": {
-    "typescript": "^6.0.3 || ^7.1.0"
+    "typescript": "^7.1.0"
   }
 }

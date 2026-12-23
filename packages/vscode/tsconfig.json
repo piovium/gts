@@ -2,7 +2,7 @@
   "compilerOptions": {
     "target": "ES2021",
     "lib": [
-      "ES2021",
+      "ES2024",
     ],
     "module": "Preserve",
     "rewriteRelativeImportExtensions": true,

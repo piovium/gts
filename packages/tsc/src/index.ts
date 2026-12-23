@@ -15,30 +15,18 @@ const manifest = require.resolve("typescript/package.json", {
 });
 const { version, bin } = require(manifest);
 const [major, minor] = version.split(".").map(Number);
-if (major >= 7) {
-  if (major === 7 && minor === 0) {
-    console.error(
-      "GamingTS requires TypeScript 7.1 or later for content mappers.",
-    );
-    process.exitCode = 1;
-  } else {
-    // Never grant permission to execute workspace code on the user's behalf.
-    const result = spawnSync(
-      process.execPath,
-      [path.resolve(path.dirname(manifest), bin.tsc), ...args],
-      { stdio: "inherit" },
-    );
-    if (result.error) throw result.error;
-    process.exitCode = result.status ?? 1;
-  }
+if (major < 7 || (major === 7 && minor < 1)) {
+  console.error(
+    "GamingTS requires TypeScript 7.1 or later for content mappers.",
+  );
+  process.exitCode = 1;
 } else {
-  const { runTsc } = await import("@volar/typescript/lib/quickstart/runTsc.js");
-  const { createGtsLanguagePlugin } =
-    await import("@gi-tcg/gts-language-plugin");
-  const tscPath = path.join(path.dirname(manifest), "lib/tsc.js");
-  runTsc(tscPath, [".gts"], (ts) => ({
-    languagePlugins: [
-      createGtsLanguagePlugin(ts, { pathModule: path, typeCheckingOnly: true }),
-    ],
-  }));
+  // Only the caller can grant permission to execute workspace code.
+  const result = spawnSync(
+    process.execPath,
+    [path.resolve(path.dirname(manifest), bin.tsc), ...args],
+    { stdio: "inherit" },
+  );
+  if (result.error) throw result.error;
+  process.exitCode = result.status ?? 1;
 }
