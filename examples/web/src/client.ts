@@ -91,7 +91,7 @@ export async function startClient(
   tsWorker.postMessage(null, [port2]);
   try {
     const pipe = await ready;
-    dsl.onRequest("gamingTs/TypescriptApiConnection", () => ({ pipe }));
+    dsl.onRequest("gamingTs/typescriptApiConnection", () => ({ pipe }));
     await ts.start();
     await dsl.start();
     if (!disposed) status.textContent = "TypeScript 7.1 · WASM + GamingTS";

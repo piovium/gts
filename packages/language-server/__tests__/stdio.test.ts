@@ -131,7 +131,7 @@ test.for([false, true])(
     }
     let ts = withTs ? await startTs() : undefined;
     let connections = 0;
-    client.onRequest("gamingTs/TypescriptApiConnection", async () => {
+    client.onRequest("gamingTs/typescriptApiConnection", async () => {
       if (!ts) return null;
       connections++;
       const { pipe } = await ts.sendRequest<{ pipe: string }>(

@@ -81,7 +81,7 @@ Register one custom request handler on the GTS client before startup.
 `typescript/package.json`. Return a fresh pipe for every request.
 
 ```ts
-gts.onRequest("gamingTs/TypescriptApiConnection", async () => {
+gts.onRequest("gamingTs/typescriptApiConnection", async () => {
   const { pipe } = await ts.sendRequest("custom/initializeAPISession", {});
   return { pipe, packageJsonPath };
 });

@@ -13,10 +13,10 @@
 
 1. 在项目安装 TypeScript 7.1+ 和 `@gi-tcg/gts-content-mapper`，参考[示例配置](../../examples/local/tsconfig.json)。只在可信工作区给 TS LS 传入 `initializationOptions.runExternalCode: true`。
 2. 将 `.gts` 的语言 ID 设为 `gaming-ts`，向两端分别发送一次打开、修改、关闭通知。普通 LSP 请求和响应各走各的连接。
-3. DSL LS 首次需要类型信息时发起无参数请求 `gamingTs/TypescriptApiConnection`。客户端向当前 TS LS 转发 `custom/initializeAPISession`，参数为 `{}`。返回的 `pipe` 配合该 TS LS 所属 SDK 的绝对 `packageJsonPath` 交给 DSL LS。每次请求都要新建管道。
+3. DSL LS 首次需要类型信息时发起无参数请求 `gamingTs/typescriptApiConnection`。客户端向当前 TS LS 转发 `custom/initializeAPISession`，参数为 `{}`。返回的 `pipe` 配合该 TS LS 所属 SDK 的绝对 `packageJsonPath` 交给 DSL LS。每次请求都要新建管道。
 
 ```ts
-gts.onRequest("gamingTs/TypescriptApiConnection", async () => {
+gts.onRequest("gamingTs/typescriptApiConnection", async () => {
   const { pipe } = await ts.sendRequest("custom/initializeAPISession", {});
   return { pipe, packageJsonPath };
 });

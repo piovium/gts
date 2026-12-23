@@ -79,7 +79,7 @@ export async function activate(context: vscode.ExtensionContext) {
   );
   context.subscriptions.push(
     client,
-    client.onRequest("gamingTs/TypescriptApiConnection", getConnection),
+    client.onRequest("gamingTs/typescriptApiConnection", getConnection),
     vscode.commands.registerCommand("gaming-ts.restart-server", async () => {
       if (
         vscode.extensions.getExtension("TypeScriptTeam.native-preview")

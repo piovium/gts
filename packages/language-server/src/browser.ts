@@ -20,7 +20,7 @@ let channel: ReturnType<typeof openChannel> | undefined;
 let nextId = 0;
 async function openChannel() {
   const info = await connection
-    .sendRequest<{ pipe: string } | null>("gamingTs/TypescriptApiConnection")
+    .sendRequest<{ pipe: string } | null>("gamingTs/typescriptApiConnection")
     .catch(() => null);
   if (info) return new BroadcastChannel(info.pipe);
 }

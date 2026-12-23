@@ -27,7 +27,7 @@ Each client sends its own document synchronization notifications. Both servers s
 Register the following custom request handler before starting the DSL client. Resolve `packageJsonPath` to the absolute path of the TypeScript package manifest for the running TS server.
 
 ```ts
-gts.onRequest("gamingTs/TypescriptApiConnection", async () => {
+gts.onRequest("gamingTs/typescriptApiConnection", async () => {
   const { pipe } = await ts.sendRequest("custom/initializeAPISession", {});
   return { pipe, packageJsonPath };
 });

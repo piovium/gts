@@ -17,7 +17,7 @@ type Ast = typeof import("typescript/ast");
 
 async function connect(connection: Connection) {
   const info = await connection.sendRequest<TypeScriptApiConnection | null>(
-    "gamingTs/TypescriptApiConnection",
+    "gamingTs/typescriptApiConnection",
   );
   if (!info) return;
   // The wire format and AST belong to the running server's SDK.

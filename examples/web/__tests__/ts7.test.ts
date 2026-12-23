@@ -53,7 +53,7 @@ test("the two Workers expose independent LSP features without Monaco", async ({
       if (message.id == null) return;
       if (message.method) {
         const result =
-          message.method === "gamingTs/TypescriptApiConnection"
+          message.method === "gamingTs/typescriptApiConnection"
             ? connect()
             : null;
         queueMicrotask(() => send({ id: message.id, result }));
