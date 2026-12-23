@@ -24,15 +24,24 @@ async function openChannel() {
     .catch(() => null);
   if (info) return new BroadcastChannel(info.pipe);
 }
+async function getPort() {
+  const current = (channel ??= openChannel());
+  const port = await current;
+  if (!port) {
+    if (current === channel) {
+      channel = undefined;
+    }
+    return;
+  }
+  return port;
+}
 
 async function query<T>(
   method: string,
   params: { textDocument: TextDocumentIdentifier; position?: Position },
 ) {
-  const current = (channel ??= openChannel());
-  const port = await current;
+  const port = await getPort();
   if (!port) {
-    if (current === channel) channel = undefined;
     return;
   }
   const id = ++nextId;
@@ -52,6 +61,9 @@ async function query<T>(
 }
 
 const queries: TypeScriptQueries = {
+  async connect() {
+    await getPort();
+  },
   async completions({ uri }, position) {
     const result = await query<CompletionList | CompletionItem[]>(
       "textDocument/completion",
