@@ -13,7 +13,7 @@
 
 1. 在项目安装 TypeScript 7.1+ 和 `@gi-tcg/gts-content-mapper`，参考[示例配置](../../examples/local/tsconfig.json)。只在可信工作区给 TS LS 传入 `initializationOptions.runExternalCode: true`。
 2. 将 `.gts` 的语言 ID 设为 `gaming-ts`，向两端分别发送一次打开、修改、关闭通知。普通 LSP 请求和响应各走各的连接。
-3. DSL LS 首次需要类型信息时发起无参数请求 `gamingTs/typescriptApiConnection`。客户端向当前 TS LS 转发 `custom/initializeAPISession`，参数为 `{}`。返回的 `pipe` 配合该 TS LS 所属 SDK 的绝对 `packageJsonPath` 交给 DSL LS。每次请求都要新建管道。
+3. DSL LS 发起无参数请求 `gamingTs/typescriptApiConnection`。支持语义高亮动态注册的客户端会在 `initialized` 后收到请求，其他客户端会在首次需要类型信息时收到请求。客户端向当前 TS LS 转发 `custom/initializeAPISession`，参数为 `{}`。返回的 `pipe` 配合该 TS LS 所属 SDK 的绝对 `packageJsonPath` 交给 DSL LS。每次请求都要新建管道。
 
 ```ts
 gts.onRequest("gamingTs/typescriptApiConnection", async () => {
@@ -29,6 +29,8 @@ gts.onRequest("gamingTs/typescriptApiConnection", async () => {
 ### VS Code 和浏览器
 
 [VS Code 扩展](../../packages/vscode/src/extension.ts)注册推断项目的 mapper，跟踪 Native Preview 的 `onLanguageServerInitialized`。收到连接请求时调用当前 SDK 的 `initializeAPIConnection()`。工作区要启用支持 content mapper 的 TypeScript 7.1+ SDK。
+
+VS Code 在匹配度相同的语义高亮提供者中优先使用后注册的一方。Native Preview 在项目加载 mapper 时注册 `.gts`，因此 [DSL LS](../../packages/language-server/src/node.ts) 在请求 TS 会话后再通过 `client/registerCapability` 注册语义高亮。TS 重启时扩展会重启 DSL LS，重新建立连接和注册顺序。可以在 `examples/local/test.gts` 的 `health` 上运行 **Developer: Inspect Editor Tokens and Scopes**，检查类型 `method`、修饰符 `gtsAttribute` 和主题的斜体样式。
 
 [网页示例](../../examples/web/src/client.ts)启动两个独立 Worker。浏览器 WASM 宿主没有 Node 的本地套接字，TS Worker 创建随机命名的 `BroadcastChannel`。客户端响应同一连接请求并返回 `{ pipe }`。DSL Worker 通过该通道直接请求补全、签名和解析诊断，TS Worker 为内部请求保留独立的 ID 前缀。示例的 mapper 随 WASM 启动，负责解析错误。启动失败时页面显示错误。
 

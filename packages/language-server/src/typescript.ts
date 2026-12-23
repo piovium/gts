@@ -37,6 +37,21 @@ export function createTypeScriptQueries(
 ): TypeScriptQueries {
   let session: ReturnType<typeof connect> | undefined;
 
+  function getSession() {
+    if (session) return session;
+    const current = connect(connection).catch((error) => {
+      connection.console.warn(
+        `GamingTS: TypeScript API unavailable (${error})`,
+      );
+      return undefined;
+    });
+    session = current;
+    current.then((sdk) => {
+      if (!sdk && session === current) session = undefined;
+    });
+    return current;
+  }
+
   async function query<T>(
     document: TextDocument,
     run: (project: Project, file: SourceFile, ast: Ast) => Promise<T>,
@@ -44,14 +59,10 @@ export function createTypeScriptQueries(
   ): Promise<T | undefined> {
     const uri = URI.parse(document.uri);
     if (uri.scheme !== "file") return;
-    const current = (session ??= connect(connection));
-    let sdk: Awaited<typeof current>;
+    const current = getSession();
+    const sdk = await current;
+    if (!sdk) return;
     try {
-      sdk = await current;
-      if (!sdk) {
-        if (session === current) session = undefined;
-        return;
-      }
       // The TS client owns didOpen/didChange/didClose. Never replace its overlay.
       const snapshot = await sdk.api.getCurrentLanguageServerSnapshot();
       try {
@@ -66,10 +77,10 @@ export function createTypeScriptQueries(
     } catch (error) {
       if (session === current) {
         session = undefined;
-        await sdk?.api.close().catch(() => {});
+        await sdk.api.close().catch(() => {});
       }
       // A TS server restart invalidates the pipe. Retry once with a fresh one.
-      if (sdk && retry) return query(document, run, false);
+      if (retry) return query(document, run, false);
       connection.console.warn(
         `GamingTS: TypeScript API unavailable (${error})`,
       );
@@ -77,10 +88,13 @@ export function createTypeScriptQueries(
   }
 
   return {
+    async connect() {
+      await getSession();
+    },
     async dispose() {
       const current = session;
       session = undefined;
-      const sdk = await current?.catch(() => undefined);
+      const sdk = await current;
       await sdk?.api.close();
     },
     reportsDiagnostic(document, diagnostic) {

@@ -64,6 +64,7 @@ function analyze(document: TextDocument): Analysis {
 }
 
 export interface TypeScriptQueries {
+  connect(): Promise<void>;
   completions(
     document: TextDocument,
     position: Position,

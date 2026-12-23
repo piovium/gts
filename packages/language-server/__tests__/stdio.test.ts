@@ -19,7 +19,9 @@ import type {
   SignatureHelp,
   FullDocumentDiagnosticReport,
   InitializeResult,
+  RegistrationParams,
   SemanticTokens,
+  SemanticTokensRegistrationOptions,
 } from "@volar/language-server";
 import { test, expect } from "vitest";
 
@@ -73,9 +75,14 @@ function installFixture(dir: string) {
   );
 }
 
-test.for([false, true])(
-  "independent Volar server (TS API available: %s)",
-  async (withTs, { onTestFinished }) => {
+test.for([
+  { withTs: false, dynamic: false },
+  { withTs: false, dynamic: true },
+  { withTs: true, dynamic: false },
+  { withTs: true, dynamic: true },
+])(
+  "independent Volar server (TS API: $withTs, dynamic tokens: $dynamic)",
+  async ({ withTs, dynamic }, { onTestFinished }) => {
     const dir = mkdtempSync(join(tmpdir(), "gts-lsp-"));
     if (withTs) installFixture(dir);
     const file = join(dir, "a.gts");
@@ -131,21 +138,39 @@ test.for([false, true])(
     }
     let ts = withTs ? await startTs() : undefined;
     let connections = 0;
+    const events: string[] = [];
+    const registered =
+      Promise.withResolvers<SemanticTokensRegistrationOptions>();
+    client.onRequest(
+      "client/registerCapability",
+      ({ registrations }: RegistrationParams) => {
+        for (const registration of registrations) {
+          if (registration.method === "textDocument/semanticTokens") {
+            events.push("tokens");
+            registered.resolve(registration.registerOptions);
+          }
+        }
+        return null;
+      },
+    );
     client.onRequest("gamingTs/typescriptApiConnection", async () => {
-      if (!ts) return null;
+      if (!ts) {
+        events.push("no TS");
+        return null;
+      }
       connections++;
       const { pipe } = await ts.sendRequest<{ pipe: string }>(
         "custom/initializeAPISession",
         {},
       );
+      events.push("TS ready");
       return { pipe, packageJsonPath };
     });
     const { capabilities } = await client.sendRequest<InitializeResult>(
       "initialize",
       {
         processId: process.pid,
-        rootUri: pathToFileURL(dir).href,
-
+        rootUri,
         capabilities: {
           workspace: { diagnostics: { refreshSupport: true } },
           textDocument: {
@@ -154,6 +179,7 @@ test.for([false, true])(
             completion: {},
             codeLens: {},
             semanticTokens: {
+              dynamicRegistration: dynamic,
               requests: { full: true, range: true },
               tokenTypes: ["method", "variable", "string"],
               tokenModifiers: ["declaration"],
@@ -167,7 +193,15 @@ test.for([false, true])(
     await client.sendNotification("textDocument/didOpen", {
       textDocument: { uri, text, languageId: "gaming-ts", version: 1 },
     });
-    const legend = capabilities.semanticTokensProvider!.legend;
+    if (dynamic) expect(capabilities.semanticTokensProvider).toBeUndefined();
+    const provider = dynamic
+      ? await registered.promise
+      : capabilities.semanticTokensProvider!;
+    expect(events).toEqual(
+      dynamic ? [withTs ? "TS ready" : "no TS", "tokens"] : [],
+    );
+    expect(provider).toMatchObject({ full: true, range: true });
+    const { legend } = provider;
     const attr = 1 << legend.tokenModifiers.indexOf("gtsAttribute");
     const range = {
       start: { line: 3, character: 0 },
@@ -200,7 +234,7 @@ test.for([false, true])(
     expect(capabilities.signatureHelpProvider?.triggerCharacters).toContain(
       " ",
     );
-    expect(connections).toBe(0);
+    expect(connections).toBe(dynamic && withTs ? 1 : 0);
     const lenses = await client.sendRequest<CodeLens[]>(
       "textDocument/codeLens",
       { textDocument },

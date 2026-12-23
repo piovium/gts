@@ -8,7 +8,7 @@ async function registerTypeScript(context: vscode.ExtensionContext) {
       .getConfiguration("js/ts")
       .get("contentMappers.enabled", true)
   ) {
-    return () => null;
+    return;
   }
   const extension = vscode.extensions.getExtension<ExtensionAPI | undefined>(
     "TypeScriptTeam.native-preview",
@@ -24,15 +24,13 @@ async function registerTypeScript(context: vscode.ExtensionContext) {
     void vscode.window.showWarningMessage(
       "Enable TypeScript 7.1 Native Preview for type-aware GamingTS features.",
     );
-    return () => null;
+    return;
   }
 
-  const first = Promise.withResolvers<TypeScriptSDK>();
   let latest: TypeScriptSDK | undefined;
   context.subscriptions.push(
     api.onLanguageServerInitialized((sdk) => {
       latest = sdk;
-      first.resolve(sdk);
     }),
     api.registerContentMappers(context.extension.id, [
       {
@@ -51,7 +49,8 @@ async function registerTypeScript(context: vscode.ExtensionContext) {
     ]),
   );
   return async () => {
-    const sdk = latest ?? (await first.promise);
+    const sdk = latest;
+    if (!sdk) return null;
     if (!sdk.packageJsonPath) {
       throw new Error(
         "Select a TypeScript 7.1 installation with its API package.",
@@ -66,7 +65,6 @@ async function registerTypeScript(context: vscode.ExtensionContext) {
 
 export async function activate(context: vscode.ExtensionContext) {
   if (!vscode.workspace.isTrusted) return;
-  const getConnection = await registerTypeScript(context);
   const client = new LanguageClient(
     "gts-dsl",
     "GamingTS Language Server",
@@ -77,20 +75,15 @@ export async function activate(context: vscode.ExtensionContext) {
     },
     { documentSelector: [{ language: "gaming-ts" }] },
   );
+  const getConnection = (await registerTypeScript(context)) ?? (() => null);
   context.subscriptions.push(
     client,
     client.onRequest("gamingTs/typescriptApiConnection", getConnection),
     vscode.commands.registerCommand("gaming-ts.restart-server", async () => {
-      if (
-        vscode.extensions.getExtension("TypeScriptTeam.native-preview")
-          ?.isActive
-      ) {
-        await vscode.commands.executeCommand(
-          "typescript.native-preview.restart",
-        );
-      }
       await client.restart();
+      await vscode.commands.executeCommand("typescript.native-preview.restart");
     }),
   );
   await client.start();
+  await vscode.commands.executeCommand("typescript.native-preview.restart");
 }
