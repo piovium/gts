@@ -78,7 +78,6 @@ export interface TypingTranspileState extends TranspileState {
   literalFromIdentifier: WeakSet<Literal>;
   /** Nodes that are last arguments of a CallExpression */
   lastArgNodes: WeakSet<Node>;
-  lastImportDeclaration: ImportDeclaration | null;
   /** Nodes that have a diagnostic mappings to the top of the file */
   diagnosticsOnTopNodes: WeakSet<Node>;
   diagnosticSpans: {
@@ -349,8 +348,7 @@ export const gtsToTypingsWalker: Visitors<Node, TypingTranspileState> = {
         body.unshift(varDecl);
       }
     }
-    const importDecls: ImportDeclaration[] = [];
-    importDecls.push(
+    const importDecls: ImportDeclaration[] = [
       {
         type: "ImportDeclaration",
         specifiers: [
@@ -387,36 +385,14 @@ export const gtsToTypingsWalker: Visitors<Node, TypingTranspileState> = {
         source: { type: "Literal", value: state.runtimeImportSource },
         attributes: [],
       },
-    );
+    ];
     for (const importDecl of importDecls) {
       state.diagnosticsOnTopNodes.add(importDecl.source);
       for (const specifier of importDecl.specifiers) {
         state.diagnosticsOnTopNodes.add(specifier);
       }
     }
-    const lastImportDecl =
-      importDecls.pop() ??
-      ({
-        type: "ImportDeclaration",
-        specifiers: [],
-        source: { type: "Literal", value: "" },
-        attributes: [],
-      } satisfies ImportDeclaration);
-    body.unshift(
-      ...importDecls,
-      // Add an unrelated statement between system generated imports to make them unsorted,
-      // so that TSServer will always insert auto-imports after the last ImportDeclaration.
-      // `lastImportDecl` will be marked as insertion point in printer if no user's
-      // ImportDeclaration is provided
-      {
-        type: "ExpressionStatement",
-        expression: {
-          type: "Literal",
-          value: 0,
-        },
-      },
-      lastImportDecl,
-    );
+    body.unshift(...importDecls);
     return {
       ...node,
       body,

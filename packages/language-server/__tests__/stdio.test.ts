@@ -14,6 +14,7 @@ import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { createMessageConnection } from "vscode-jsonrpc/node.js";
 import type {
+  CodeAction,
   CodeLens,
   CompletionList,
   SignatureHelp,
@@ -23,10 +24,13 @@ import type {
   SemanticTokens,
   SemanticTokensRegistrationOptions,
 } from "@volar/language-server";
-import { test, expect } from "vitest";
+import { test, expect, onTestFinished } from "vitest";
 
 const root = join(import.meta.dirname, "../../..");
 const bin = join(root, "packages/language-server/bin/gts-language-server.js");
+const packageJsonPath = createRequire(import.meta.url).resolve(
+  "typescript/package.json",
+);
 const text = [
   "// 🎮",
   "define character {",
@@ -75,6 +79,133 @@ function installFixture(dir: string) {
   );
 }
 
+function launch(dir: string, entry: string, ...args: string[]) {
+  const child = spawn(process.execPath, [entry, ...args, "--stdio"], {
+    cwd: dir,
+    stdio: ["pipe", "pipe", "inherit"],
+  });
+  const exit = once(child, "exit");
+  const rpc = createMessageConnection(child.stdout, child.stdin);
+  onTestFinished(() => {
+    rpc.dispose();
+    if (child.exitCode === null) child.kill();
+  });
+  rpc.onRequest((method, params) =>
+    method === "workspace/configuration"
+      ? (params as { items: unknown[] }).items.map(() => null)
+      : null,
+  );
+  rpc.listen();
+  return { rpc, exit };
+}
+
+async function startTs(dir: string, uri: string, text: string) {
+  const rootUri = pathToFileURL(dir).href;
+  const { rpc } = launch(
+    dir,
+    join(dirname(packageJsonPath), "bin/tsc"),
+    "--lsp",
+  );
+  await rpc.sendRequest("initialize", {
+    processId: process.pid,
+    rootUri,
+    workspaceFolders: [{ uri: rootUri, name: "test" }],
+    initializationOptions: { runExternalCode: true },
+    capabilities: {
+      textDocument: { diagnostic: {}, completion: {}, codeAction: {} },
+    },
+  });
+  await rpc.sendNotification("initialized", {});
+  await rpc.sendNotification("textDocument/didOpen", {
+    textDocument: { uri, text, languageId: "gaming-ts", version: 1 },
+  });
+  await rpc.sendRequest("textDocument/hover", {
+    textDocument: { uri },
+    position: { line: 4, character: 3 },
+  });
+  return rpc;
+}
+
+test("TS auto-imports TS exports and GTS bindings into a GTS document", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "gts-imports-"));
+  onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
+  installFixture(dir);
+  writeFileSync(join(dir, "stats.ts"), "export const MaxHealth = 10;");
+  writeFileSync(
+    join(dir, "cards.gts"),
+    "define character { id 1201 as Barbara; health 10; energy 3; };",
+  );
+  const file = join(dir, "a.gts");
+  const uri = pathToFileURL(file).href;
+  const textDocument = { uri };
+  const content = [
+    "#!/usr/bin/env node",
+    "// License 🎮",
+    "",
+    "define character { id 1202 as Other; health MaxHealth; energy 2; };",
+    "export const card = Barbara;",
+  ].join("\r\n");
+  writeFileSync(file, content);
+  const ts = await startTs(dir, uri, content);
+  const diagnostics = async () =>
+    (
+      await ts.sendRequest<FullDocumentDiagnosticReport>(
+        "textDocument/diagnostic",
+        { textDocument },
+      )
+    ).items;
+  let version = 1;
+  for (const { name, from, line } of [
+    { name: "MaxHealth", from: "./stats", line: 2 },
+    { name: "Barbara", from: "./cards.gts", line: 3 },
+  ]) {
+    const missing = (await diagnostics()).find(
+      (d) => d.code === 2304 && d.message.includes(name),
+    )!;
+
+    const list = await ts.sendRequest<CompletionList>(
+      "textDocument/completion",
+      {
+        textDocument,
+        position: missing.range.end,
+        context: { triggerKind: 1 },
+      },
+    );
+    const edits = list.items.find(
+      (item) => item.label === name,
+    )?.additionalTextEdits;
+
+    const start = { line, character: 0 };
+    expect(edits).toEqual([
+      {
+        range: { start, end: start },
+        newText: expect.stringContaining(`import { ${name} } from "${from}"`),
+      },
+    ]);
+    const actions = await ts.sendRequest<CodeAction[]>(
+      "textDocument/codeAction",
+      {
+        textDocument,
+        range: missing.range,
+        context: { diagnostics: [missing], only: ["quickfix"] },
+      },
+    );
+    expect(actions.map((action) => action.edit?.changes?.[uri])).toContainEqual(
+      edits,
+    );
+    await ts.sendNotification("textDocument/didChange", {
+      textDocument: { uri, version: ++version },
+      contentChanges: edits!.map(({ range, newText }) => ({
+        range,
+        text: newText,
+      })),
+    });
+  }
+  expect(await diagnostics()).toEqual([]);
+  await ts.sendRequest("shutdown");
+  await ts.sendNotification("exit");
+});
+
 test.for([
   { withTs: false, dynamic: false },
   { withTs: false, dynamic: true },
@@ -82,7 +213,7 @@ test.for([
   { withTs: true, dynamic: true },
 ])(
   "independent Volar server (TS API: $withTs, dynamic tokens: $dynamic)",
-  async ({ withTs, dynamic }, { onTestFinished }) => {
+  async ({ withTs, dynamic }) => {
     const dir = mkdtempSync(join(tmpdir(), "gts-lsp-"));
     if (withTs) installFixture(dir);
     const file = join(dir, "a.gts");
@@ -90,53 +221,9 @@ test.for([
     const uri = pathToFileURL(file).href;
     const textDocument = { uri };
     onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
-    function launch(entry: string, ...args: string[]) {
-      const child = spawn(process.execPath, [entry, ...args, "--stdio"], {
-        cwd: dir,
-        stdio: ["pipe", "pipe", "inherit"],
-      });
-      const exit = once(child, "exit");
-      const rpc = createMessageConnection(child.stdout, child.stdin);
-      onTestFinished(() => {
-        rpc.dispose();
-        if (child.exitCode === null) child.kill();
-      });
-      rpc.onRequest((method, params) =>
-        method === "workspace/configuration"
-          ? (params as { items: unknown[] }).items.map(() => null)
-          : null,
-      );
-      rpc.listen();
-      return { rpc, exit };
-    }
-    const { rpc: client, exit } = launch(bin);
-    const packageJsonPath = createRequire(import.meta.url).resolve(
-      "typescript/package.json",
-    );
+    const { rpc: client, exit } = launch(dir, bin);
     const rootUri = pathToFileURL(dir).href;
-    async function startTs() {
-      const { rpc } = launch(
-        join(dirname(packageJsonPath), "bin/tsc"),
-        "--lsp",
-      );
-      await rpc.sendRequest("initialize", {
-        processId: process.pid,
-        rootUri,
-        workspaceFolders: [{ uri: rootUri, name: "test" }],
-        initializationOptions: { runExternalCode: true },
-        capabilities: { textDocument: { diagnostic: {} } },
-      });
-      await rpc.sendNotification("initialized", {});
-      await rpc.sendNotification("textDocument/didOpen", {
-        textDocument: { uri, text, languageId: "gaming-ts", version: 1 },
-      });
-      await rpc.sendRequest("textDocument/hover", {
-        textDocument,
-        position: { line: 4, character: 3 },
-      });
-      return rpc;
-    }
-    let ts = withTs ? await startTs() : undefined;
+    let ts = withTs ? await startTs(dir, uri, text) : undefined;
     let connections = 0;
     const events: string[] = [];
     const registered =
@@ -268,7 +355,7 @@ test.for([
       expect(connections).toBe(1);
       await ts.sendRequest("shutdown");
       await ts.sendNotification("exit");
-      ts = await startTs();
+      ts = await startTs(dir, uri, text);
       expect((await signature())?.signatures[0].label).toContain(
         "health(value: number)",
       );

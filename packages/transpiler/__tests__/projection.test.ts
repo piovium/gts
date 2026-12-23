@@ -34,7 +34,8 @@ test.each([true, false])(
       let end = 0;
       for (const s of segments) {
         expect(s.virtualStart).toBeGreaterThanOrEqual(end);
-        if (s.usage === "completion") {
+        if (s.usage === "completion" || s.usage === "autoImport") {
+          expect(s.kind).toBe("verbatim");
           expect(s.virtualEnd).toBe(s.virtualStart);
           expect(s.originalEnd).toBe(s.originalStart);
         } else {
@@ -54,6 +55,25 @@ test.each([true, false])(
     }
   },
 );
+
+test.each([
+  ["", "DamageType;"],
+  ["#!/usr/bin/env node\n", "DamageType;"],
+  ["// 🎮\r\n// License\r\n", "\r\n/** Docs */\r\nconst x = DamageType;"],
+  ["", "/** Docs */\nconst x = DamageType;"],
+  ['import { A } from "./a.gts" // keep\r\n', "DamageType;"],
+  ['import "./a.gts"; /* keep\nme */\n', "\nDamageType;"],
+  ["", 'import "./a.gts"; DamageType;'],
+])("maps new imports after %j and before %j", (prefix, rest) => {
+  const { text, segments } = projectGts(prefix + rest, "a.gts", {
+    typeCheckingOnly: false,
+  });
+  const anchors = segments.filter((s) => s.usage === "autoImport");
+  const last = anchors.at(-1)!;
+  expect(last.originalStart).toBe(prefix.length);
+  expect(text[last.virtualStart - 1]).toBe("\n");
+  expect(last.kind).toBe("verbatim");
+});
 
 test("a bare shortcut requests completion just after the member dot", () => {
   const content = "define support { cost 1; :\n  :drawCards(1); };";

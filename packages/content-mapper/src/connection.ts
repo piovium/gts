@@ -24,6 +24,7 @@ const features = {
   source: allExceptFormatting,
   signature: 2,
   completion: 4,
+  autoImport: 1024, // CodeActions. Keep insertion points out of cursor queries.
   diagnostic: 0,
 };
 
@@ -36,14 +37,36 @@ function transform(
     ...config,
     typeCheckingOnly: false,
   });
-  const mappings: SpanMapping[] = segments.map((s) => [
-    s.virtualStart,
-    s.virtualEnd - s.virtualStart,
-    s.originalStart,
-    s.originalEnd - s.originalStart,
-    s.kind === "verbatim" ? 0 : 1,
-    features[s.usage],
-  ]);
+  const mappings: SpanMapping[] = [];
+  for (const [i, s] of segments.entries()) {
+    mappings.push([
+      s.virtualStart,
+      s.virtualEnd - s.virtualStart,
+      s.originalStart,
+      s.originalEnd - s.originalStart,
+      s.kind === "verbatim" ? 0 : 1,
+      features[s.usage],
+    ]);
+    // TS checks that the cursor maps back exactly before collecting auto-imports.
+    // In `health MaxHealth|` the generated ')' starts a gap just outside
+    // the half-open verbatim span. Preserve the cursor at that boundary.
+    const next = segments[i + 1];
+    if (
+      s.kind === "verbatim" &&
+      s.usage === "source" &&
+      next &&
+      next.virtualStart > s.virtualEnd
+    ) {
+      mappings.push([
+        s.virtualEnd,
+        0,
+        s.originalEnd,
+        0,
+        0,
+        features.completion,
+      ]);
+    }
+  }
   return { text, extension: ".ts", mappings };
 }
 

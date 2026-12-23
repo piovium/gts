@@ -48,7 +48,6 @@ export function transformProjection(
     directActionStubRange: new WeakMap(),
     literalFromIdentifier: new WeakSet(),
     lastArgNodes: new WeakSet(),
-    lastImportDeclaration: null,
     diagnosticsOnTopNodes: new WeakSet(),
     diagnosticSpans: [],
   };
@@ -62,7 +61,7 @@ export function transformProjection(
     },
   });
   const newAst = walk(ast as AST.Node, state, gtsToTypingsWalker);
-  // mark lastArgNodes and lastImportDeclaration
+  // mark lastArgNodes
   walk(newAst as AST.Node, state, {
     CallExpression(node, { state }) {
       const lastArg = node.arguments.at(-1);
@@ -70,23 +69,8 @@ export function transformProjection(
         state.lastArgNodes.add(lastArg);
       }
     },
-    ImportDeclaration(node, { state }) {
-      state.lastImportDeclaration = node;
-    },
-  });
-  walk(newAst, state, {
-    Program(node, { state }) {
-      const lastImportDeclarationNode = state.lastImportDeclaration;
-      // break continuous gap between last import declaration and its next node
-      if (lastImportDeclarationNode) {
-        const index = node.body.indexOf(lastImportDeclarationNode);
-        if (index >= 0) {
-          node.body.splice(index + 1, 0, { type: "EmptyStatement" });
-        }
-      }
-    },
   });
 
-  const result = print(newAst, getPrintOptions(sourceInfo.content, state));
+  const result = print(newAst, getPrintOptions(sourceInfo.content, state, ast));
   return normalizeProjection(sourceInfo.content, result, state.diagnosticSpans);
 }

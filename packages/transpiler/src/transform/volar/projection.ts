@@ -7,7 +7,7 @@ export interface ProjectionSegment {
   originalStart: number;
   originalEnd: number;
   kind: "verbatim" | "atom";
-  usage: "source" | "signature" | "completion" | "diagnostic";
+  usage: "source" | "signature" | "completion" | "autoImport" | "diagnostic";
 }
 
 export interface ProjectionDecoration {
@@ -20,6 +20,7 @@ export type MappingKind =
   | "program"
   | "source"
   | "completion"
+  | "autoImport"
   | "diagnostic"
   | ProjectionDecoration["kind"];
 
@@ -39,12 +40,12 @@ export function normalizeProjection(
   for (const m of mappings) {
     // Ignore the fallback Program mapping emitted for a file with no
     // source writes. It would cover the synthesized imports as well.
-    if (m.data === "program") continue;
-    const anchor = m.data === "completion";
+    const data = m.data;
+    if (data === "program") continue;
+    const anchor = data === "completion" || data === "autoImport";
     if (m.generatedEnd === m.generatedStart && !anchor) continue;
     const start = Math.min(m.sourceStart, source.length);
     const end = Math.min(m.sourceEnd, source.length);
-    const data = m.data;
     if (
       data === "gtsAttribute" ||
       data === "literalFromId" ||
@@ -56,7 +57,7 @@ export function normalizeProjection(
     const exact = text === source.slice(start, end);
     const diagnostic = data === "diagnostic" || data === "directActionStub";
     let usage: ProjectionSegment["usage"] = "source";
-    if (anchor) usage = "completion";
+    if (anchor) usage = data;
     else if (diagnostic) usage = "diagnostic";
     else if (!exact && text === "(") usage = "signature";
     segments.push({

@@ -1,8 +1,10 @@
+import type { Comment as AcornComment } from "acorn";
 import type {
   Identifier,
   Literal,
   NewExpression,
   Node,
+  Program,
   SimpleCallExpression,
 } from "estree";
 import {
@@ -19,10 +21,51 @@ import type {
   GTSAttributeNameHintStatement,
 } from "./walker.ts";
 
+function nextLine(source: string, offset: number): number | undefined {
+  const lineBreak = /^[ \t]*(?:\r\n?|[\n\u2028\u2029])/.exec(
+    source.slice(offset),
+  );
+  return lineBreak ? offset + lineBreak[0].length : undefined;
+}
+
+// Leave the hashbang and detached file header above new imports, and keep
+// comments attached to the first declaration (in particular JSDoc) below.
+function importStart(source: string, program: Program): number {
+  const first = program.body[0];
+  const comments = (first?.leadingComments ?? []) as AcornComment[];
+  let start = source.startsWith("\uFEFF") ? 1 : 0;
+  for (const comment of comments) {
+    const after = nextLine(source, comment.end);
+    if (after === undefined) continue;
+    if (nextLine(source, after) !== undefined) return after;
+    if (
+      source.startsWith("#!", comment.start) ||
+      source.startsWith("///", comment.start) ||
+      source.startsWith("/*!", comment.start)
+    ) {
+      start = after;
+    }
+  }
+  return start;
+}
+
+function afterImport(source: string, range: SourceRange, node: Node): number {
+  let offset = range.end;
+  for (const comment of (node.trailingComments ?? []) as AcornComment[]) {
+    const after = nextLine(source, offset);
+    if (after !== undefined) return after;
+    offset = comment.end;
+  }
+  // With more code on the same line, insert before the import instead.
+  return nextLine(source, offset) ?? range.start;
+}
+
 export function getPrintOptions(
   source: string,
   state: TypingTranspileState,
+  program: Program,
 ): PrintOptions<MappingKind> {
+  const start = importStart(source, program);
   return {
     source,
     // TS 7 distinguishes exact copies from equal-length replacements.
@@ -45,6 +88,10 @@ export function getPrintOptions(
     getTrailingComments: (node) => (node as Node).trailingComments,
     getMappingData: (node) => (node?.type === "Program" ? "program" : "source"),
     beforeWriteNode: ({ node, context }) => {
+      // Sorted imports may put a new module before the first synthetic import.
+      if (node.type === "ImportDeclaration" && context.generatedOffset === 0) {
+        context.writeMapped("", start, start, "autoImport");
+      }
       const fragment = state.fragments.get(node as Node);
       if (fragment) {
         const { diagnostic } = fragment;
@@ -59,8 +106,14 @@ export function getPrintOptions(
         return false;
       }
     },
-    afterWriteNode: ({ node, context }) => {
-      if (node === state.lastImportDeclaration) context.write("\n");
+    afterWriteNode: ({ node, context, range }) => {
+      if (node.type !== "ImportDeclaration") return;
+      // TS inserts after the first line break following the preceding import.
+      // Isolate this exact edit position from adjacent source mappings.
+      const offset = range ? afterImport(source, range, node as Node) : start;
+      context.write("\n");
+      context.writeMapped("", offset, offset, "autoImport");
+      if (range) context.write("\n");
     },
     printers: {
       // 1) Make the print of dummy identifier print nothing.
