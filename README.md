@@ -94,5 +94,4 @@ semantic token provider should prefer GamingTS for `.gts` to style
 `method.gtsAttribute` and `string.gtsAttribute`.
 
 For command-line checking in a trusted project, run
-`pnpm exec tsc --noEmit --runExternalCode`. The `gtsc` wrapper forwards flags to
-TypeScript 7.1+.
+`pnpm exec tsc --noEmit --runExternalCode`.

@@ -14,7 +14,6 @@
   "repository": "https://github.com/piovium/gts.git",
   "license": "Apache-2.0",
   "devDependencies": {
-    "@gi-tcg/gtsc": "workspace:*",
     "@gi-tcg/unplugin-gts": "workspace:*",
     "@gi-tcg/prettier-plugin-gts": "workspace:*",
     "bunup": "^0.16.26",

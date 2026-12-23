@@ -97,7 +97,7 @@ pnpm --filter web test:browser
 }
 ```
 
-仅对可信项目显式使用 `--runExternalCode`。mapper 是外部进程，不能由 `gtsc` 默认替工作区授权。CI 可直接调用项目的 `tsc`，无需再给 TS 7 做编译器补丁。[`gtsc`](../../packages/tsc/src/index.ts) 从项目目录、工作目录和自身依次解析 TypeScript。
+仅对可信项目显式使用 `--runExternalCode`。CI 可直接调用项目的 `tsc`，无需再给 TS 7 做编译器补丁。
 
 按 [7.1.2 随包 schema](https://github.com/microsoft/TypeScript/blob/715a8bf8d11b6ffac48be74167ea8caefa09e7a7/packages/typescript/schemas/contentmapper.schema.json) 实现四个请求。stdout 仅用于协议，日志走 stderr。
 

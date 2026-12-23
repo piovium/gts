@@ -18,9 +18,6 @@ importers:
         specifier: ^4.1.6
         version: 4.1.6(@types/node@25.7.0)(esbuild@0.28.0)(jiti@2.7.0)
     devDependencies:
-      '@gi-tcg/gtsc':
-        specifier: workspace:*
-        version: link:packages/tsc
       '@gi-tcg/prettier-plugin-gts':
         specifier: workspace:*
         version: link:packages/prettier-plugin
@@ -318,12 +315,6 @@ importers:
       zimmerframe:
         specifier: ^1.1.4
         version: 1.1.4
-    devDependencies:
-      '@types/node':
-        specifier: ^24.3.0
-        version: 24.10.4
-
-  packages/tsc:
     devDependencies:
       '@types/node':
         specifier: ^24.3.0
