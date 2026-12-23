@@ -1,3 +1,4 @@
+import { requestApiConnection } from "./api-connection.ts";
 import { MonacoLanguageClient } from "monaco-languageclient";
 import {
   BrowserMessageReader,
@@ -76,23 +77,25 @@ export async function startClient(
     status.title = String(error);
     void stop();
   }
-  const ready = new Promise<string>((resolve, reject) => {
+  const ready = new Promise<void>((resolve, reject) => {
     const onError = (reason: unknown) => {
       reject(reason);
       fail(reason);
     };
     tsWorker.onerror = dslWorker.onerror = (event) => onError(event.message);
     control.onmessage = ({ data }) => {
-      if (data.ready) resolve(data.pipe);
+      if (data.ready) resolve();
       else onError(data.error);
     };
   });
   status.textContent = "Loading TypeScript 7.1…";
   tsWorker.postMessage(null, [port2]);
   try {
-    const pipe = await ready;
-    dsl.onRequest("gamingTs/typescriptApiConnection", () => ({ pipe }));
+    await ready;
     await ts.start();
+    dsl.onRequest("gamingTs/typescriptApiConnection", () =>
+      requestApiConnection(control),
+    );
     await dsl.start();
     if (!disposed) status.textContent = "TypeScript 7.1 · WASM + GamingTS";
   } catch (error) {

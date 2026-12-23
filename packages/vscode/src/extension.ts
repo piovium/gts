@@ -80,10 +80,10 @@ export async function activate(context: vscode.ExtensionContext) {
     client,
     client.onRequest("gamingTs/typescriptApiConnection", getConnection),
     vscode.commands.registerCommand("gaming-ts.restart-server", async () => {
-      await client.restart();
       await vscode.commands.executeCommand("typescript.native-preview.restart");
+      await client.restart();
     }),
   );
-  await client.start();
   await vscode.commands.executeCommand("typescript.native-preview.restart");
+  await client.start();
 }

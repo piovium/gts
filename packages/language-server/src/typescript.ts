@@ -1,39 +1,18 @@
-import { realpath } from "node:fs/promises";
-import { createRequire } from "node:module";
-import { pathToFileURL } from "node:url";
-import type { Connection } from "@volar/language-server/node.js";
+import type { Connection } from "@volar/language-server";
 import type { TextDocument } from "vscode-languageserver-textdocument";
-import type { Project } from "typescript/async";
+import type { API, Project } from "typescript/async";
 import type { SourceFile } from "typescript/ast";
 import { URI } from "vscode-uri";
 import type { TypeScriptQueries } from "./plugin.ts";
 
-interface TypeScriptApiConnection {
-  pipe: string;
-  packageJsonPath: string;
-}
-
 type Ast = typeof import("typescript/ast");
-
-async function connect(connection: Connection) {
-  const info = await connection.sendRequest<TypeScriptApiConnection | null>(
-    "gamingTs/typescriptApiConnection",
-  );
-  if (!info) return;
-  // The wire format and AST belong to the running server's SDK.
-  const manifest = await realpath(info.packageJsonPath);
-  const require = createRequire(manifest);
-  const { name } = require(manifest);
-  const load = (subpath: "async" | "ast") =>
-    import(pathToFileURL(require.resolve(`${name}/${subpath}`)).href);
-  const { API }: typeof import("typescript/async") = await load("async");
-  const ast: Ast = await load("ast");
-  const api = await API.fromLSPConnection({ pipe: info.pipe });
-  return { api, ast };
-}
+type Connect = (
+  connection: Connection,
+) => Promise<{ api: API<true>; ast: Ast } | undefined>;
 
 export function createTypeScriptQueries(
   connection: Connection,
+  connect: Connect,
 ): TypeScriptQueries {
   let session: ReturnType<typeof connect> | undefined;
 
@@ -64,9 +43,19 @@ export function createTypeScriptQueries(
     if (!sdk) return;
     try {
       // The TS client owns didOpen/didChange/didClose. Never replace its overlay.
-      const snapshot = await sdk.api.getCurrentLanguageServerSnapshot();
+      let snapshot = await sdk.api.getCurrentLanguageServerSnapshot();
       try {
-        const project = await snapshot.getDefaultProjectForFile(uri.fsPath);
+        let project = await snapshot.getDefaultProjectForFile(uri.fsPath);
+        // didChange may have updated the overlay but not rebuilt its program.
+        if (project?.dirty) {
+          const previous = snapshot;
+          snapshot = await sdk.api.getCurrentLanguageServerSnapshot(
+            { ensurePrograms: [project.id] },
+            previous,
+          );
+          await previous.dispose();
+          project = snapshot.getProject(project.id);
+        }
         const file = await project?.program.getSourceFile(uri.fsPath);
         if (!project || !file || file.originalText !== document.getText())
           return;

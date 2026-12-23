@@ -163,8 +163,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/content-mapper
       '@gytx-ai-slops/ts-browser-content-mapper':
-        specifier: ~0.1.1
-        version: 0.1.1
+        specifier: link:../../../ts-browser-content-mapper
+        version: link:../../../ts-browser-content-mapper
       monaco-languageclient:
         specifier: ~10.7.0
         version: 10.7.0
@@ -247,6 +247,9 @@ importers:
       '@gi-tcg/gts-content-mapper':
         specifier: workspace:*
         version: link:../content-mapper
+      '@gytx-ai-slops/ts-browser-content-mapper':
+        specifier: link:../../../ts-browser-content-mapper
+        version: link:../../../ts-browser-content-mapper
       '@types/node':
         specifier: ^24.3.0
         version: 24.10.4

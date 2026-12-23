@@ -35,7 +35,7 @@ gts.onRequest("gamingTs/typescriptApiConnection", async () => {
 
 Every request needs a fresh pipe. The DSL server imports `typescript/async` and `typescript/ast` from the matching SDK. It reuses the API connection and releases each snapshot after the query. If the TS process restarts, the DSL server requests a new pipe and retries once.
 
-VS Code uses Native Preview’s `initializeAPIConnection()` and contributes a bundled mapper for inferred projects. The web playground uses a named channel between two Workers for completions, signature help and diagnostic checks.
+VS Code uses Native Preview’s `initializeAPIConnection()` and contributes a bundled mapper for inferred projects. The web playground calls `server.initializeAPIConnection()` in the TypeScript Worker after LSP initialization. Each call opens an SDK session on the running server and returns a private channel name. The DSL Worker calls `connectAPI(pipe)` and uses the same snapshot, mapping and checker queries as Node. Both clients leave unsaved document synchronization to the editor.
 
 ## DSL features
 

@@ -8,6 +8,7 @@ import type {
   SemanticTokens,
   SignatureHelp,
 } from "vscode-languageclient/browser.js";
+import { requestApiConnection } from "../src/api-connection.ts";
 import { sourceFiles } from "../src/workspace.ts";
 
 test("the two Workers expose independent LSP features without Monaco", async ({
@@ -21,8 +22,12 @@ test("the two Workers expose independent LSP features without Monaco", async ({
   vi.stubGlobal("fetch", async () => new Response(wasm));
   onTestFinished(() => vi.unstubAllGlobals());
 
-  let pipe: string;
-  const connect = vi.fn(() => ({ pipe }));
+  const { port1, port2 } = new MessageChannel();
+  onTestFinished(() => {
+    port1.close();
+    port2.close();
+  });
+  const connect = vi.fn(() => requestApiConnection(port1));
   function createWorker() {
     const worker = {
       onmessage: (_event: { data?: unknown; ports?: unknown[] }) => {},
@@ -49,12 +54,12 @@ test("the two Workers expose independent LSP features without Monaco", async ({
         send({ method, params, id });
       });
     }
-    function postMessage(message: Reply) {
+    async function postMessage(message: Reply) {
       if (message.id == null) return;
       if (message.method) {
         const result =
           message.method === "gamingTs/typescriptApiConnection"
-            ? connect()
+            ? await connect()
             : null;
         queueMicrotask(() => send({ id: message.id, result }));
         return;
@@ -68,10 +73,11 @@ test("the two Workers expose independent LSP features without Monaco", async ({
   await import("../src/server.worker.ts");
   const ts = createWorker();
   await import("../src/ts7.worker.ts");
-  const ready = vi.fn();
-  await ts.worker.onmessage({ ports: [{ postMessage: ready }] });
-  expect(ready).toHaveBeenCalledWith({ ready: true, pipe: expect.any(String) });
-  pipe = ready.mock.calls[0][0].pipe;
+  const ready = new Promise((resolve) => {
+    port1.onmessage = ({ data }) => resolve(data);
+  });
+  await ts.worker.onmessage({ ports: [port2] });
+  expect(await ready).toEqual({ ready: true });
   const init = {
     processId: null,
     rootUri: "file:///workspace",
