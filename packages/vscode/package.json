@@ -44,6 +44,14 @@
     "vscode-languageclient": "~9.0.1"
   },
   "contributes": {
+    "configurationDefaults": {
+      "[gaming-ts]": {
+        "editor.defaultFormatter": "esbenp.prettier-vscode"
+      },
+      "prettier.documentSelectors": [
+        "**/*.gts"
+      ]
+    },
     "languages": [
       {
         "id": "gaming-ts",

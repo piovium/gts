@@ -6,8 +6,6 @@ import {
   createConnection,
   createServer,
   createSimpleProject,
-  type SemanticTokensOptions,
-  SemanticTokensRegistrationType,
 } from "@volar/language-server/node.js";
 import { createGtsService } from "./plugin.ts";
 import { createTypeScriptQueries } from "./typescript.ts";

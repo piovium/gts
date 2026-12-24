@@ -14,6 +14,21 @@ The GamingTS language server uses Volar 3 to provide semantic highlighting,
 the existing TypeScript server for shortcut completions and attribute signatures.
 TypeScript provides type checking, hover, references, navigation and rename.
 
+## Formatting
+
+Install [Prettier – Code formatter](https://marketplace.visualstudio.com/items?itemName=esbenp.prettier-vscode)
+and add `prettier` and `@gi-tcg/prettier-plugin-gts` to your project's dev dependencies.
+Enable the plugin in `.prettierrc` for **Format Document** and format on save.
+
+```json
+{
+  "plugins": ["@gi-tcg/prettier-plugin-gts"]
+}
+```
+
+GamingTS sets Prettier as the default formatter for `.gts` files. If you already
+set `prettier.documentSelectors`, include `"**/*.gts"` in your list.
+
 ## Commands
 
 | Command | Description |
