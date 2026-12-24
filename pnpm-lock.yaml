@@ -162,9 +162,6 @@ importers:
       '@gi-tcg/gts-content-mapper':
         specifier: workspace:*
         version: link:../../packages/content-mapper
-      '@gytx-ai-slops/ts-browser-content-mapper':
-        specifier: link:../../../ts-browser-content-mapper
-        version: link:../../../ts-browser-content-mapper
       monaco-languageclient:
         specifier: ~10.7.0
         version: 10.7.0
@@ -181,6 +178,9 @@ importers:
       '@gi-tcg/gts-language-server':
         specifier: workspace:*
         version: link:../../packages/language-server
+      '@gytx-ai-slops/ts-browser-content-mapper':
+        specifier: ~0.1.2
+        version: 0.1.2
       '@types/node':
         specifier: ^24.10.1
         version: 24.10.4
@@ -206,8 +206,8 @@ importers:
         specifier: workspace:*
         version: link:../transpiler
       '@gytx-ai-slops/ts-browser-content-mapper':
-        specifier: ~0.1.1
-        version: 0.1.1
+        specifier: ~0.1.2
+        version: 0.1.2
       vscode-jsonrpc:
         specifier: 8.2.0
         version: 8.2.0
@@ -248,8 +248,8 @@ importers:
         specifier: workspace:*
         version: link:../content-mapper
       '@gytx-ai-slops/ts-browser-content-mapper':
-        specifier: link:../../../ts-browser-content-mapper
-        version: link:../../../ts-browser-content-mapper
+        specifier: ~0.1.2
+        version: 0.1.2
       '@types/node':
         specifier: ^24.3.0
         version: 24.10.4
@@ -822,8 +822,8 @@ packages:
       tailwindcss:
         optional: true
 
-  '@gytx-ai-slops/ts-browser-content-mapper@0.1.1':
-    resolution: {integrity: sha512-V4/ZARXRzL8hBMH7tVASLIqX983SrJE74Lfmq4CXtLqkwgOV5iKFOaCFnARebtDkrYtXgepChp9SBSOblT9zug==}
+  '@gytx-ai-slops/ts-browser-content-mapper@0.1.2':
+    resolution: {integrity: sha512-oiGsG+lWbtj0R/0Pp01j8dTI0TWpe6vNrZyShc1hdXZ8wJ6wlhs3JHGbagekA2R/LY+G5fxkDBA9PSe2GInlWg==}
     engines: {node: '>=26'}
 
   '@gytx/unplugin@3.7.0-patch.1':
@@ -4991,7 +4991,7 @@ snapshots:
       '@tailwindcss/oxide': 4.3.0
       tailwindcss: 4.3.0
 
-  '@gytx-ai-slops/ts-browser-content-mapper@0.1.1':
+  '@gytx-ai-slops/ts-browser-content-mapper@0.1.2':
     dependencies:
       typescript: 7.1.2
 
