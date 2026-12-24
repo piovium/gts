@@ -32,16 +32,20 @@
     "vscode-uri": "^3.0.8"
   },
   "peerDependencies": {
-    "@gytx-ai-slops/ts-browser-content-mapper": ">=0.1.2",
+    "@gytx-ai-slops/ts-browser-content-mapper": "~0.1.2",
     "typescript": "~7.1.2"
   },
   "peerDependenciesMeta": {
-    "@gytx-ai-slops/ts-browser-content-mapper": { "optional": true },
-    "typescript": { "optional": true }
+    "@gytx-ai-slops/ts-browser-content-mapper": {
+      "optional": true
+    },
+    "typescript": {
+      "optional": true
+    }
   },
   "devDependencies": {
     "@gi-tcg/gts-content-mapper": "workspace:*",
-    "@gytx-ai-slops/ts-browser-content-mapper": "link:../../../ts-browser-content-mapper",
+    "@gytx-ai-slops/ts-browser-content-mapper": "~0.1.2",
     "@types/node": "^24.3.0",
     "typescript": "catalog:",
     "vscode-jsonrpc": "8.2.0"

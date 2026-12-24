@@ -20,13 +20,21 @@
     "@codingame/monaco-vscode-files-service-override": "~25.1.2",
     "@codingame/monaco-vscode-bulk-edit-service-override": "~25.1.2",
     "@codingame/monaco-vscode-editor-api": "~25.1.2",
-    "@gi-tcg/gts-content-mapper": "workspace:*",
-    "@gytx-ai-slops/ts-browser-content-mapper": "link:../../../ts-browser-content-mapper"
+    "@gi-tcg/gts-content-mapper": "workspace:*"
+  },
+  "peerDependencies": {
+    "@gytx-ai-slops/ts-browser-content-mapper": "~0.1.2"
+  },
+  "peerDependenciesMeta": {
+    "@gytx-ai-slops/ts-browser-content-mapper": {
+      "optional": true
+    }
   },
   "overrides": {
     "vscode": "npm:@codingame/monaco-vscode-extension-api@~25.1.2"
   },
   "devDependencies": {
+    "@gytx-ai-slops/ts-browser-content-mapper": "~0.1.2",
     "@types/node": "^24.10.1",
     "playwright": "1.66.0",
     "typescript": "catalog:",
