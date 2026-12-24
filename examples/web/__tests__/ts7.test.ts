@@ -8,7 +8,6 @@ import type {
   SemanticTokens,
   SignatureHelp,
 } from "vscode-languageclient/browser.js";
-import { requestApiConnection } from "../src/api-connection.ts";
 import { sourceFiles } from "../src/workspace.ts";
 
 test("the two Workers expose independent LSP features without Monaco", async ({
@@ -20,17 +19,11 @@ test("the two Workers expose independent LSP features without Monaco", async ({
     ),
   );
   vi.stubGlobal("fetch", async () => new Response(wasm));
-  onTestFinished(() => vi.unstubAllGlobals());
+  onTestFinished(() => void vi.unstubAllGlobals());
 
-  const { port1, port2 } = new MessageChannel();
-  onTestFinished(() => {
-    port1.close();
-    port2.close();
-  });
-  const connect = vi.fn(() => requestApiConnection(port1));
   function createWorker() {
     const worker = {
-      onmessage: (_event: { data?: unknown; ports?: unknown[] }) => {},
+      onmessage: (_event: { data: unknown }) => {},
       addEventListener() {},
       postMessage,
     };
@@ -67,17 +60,15 @@ test("the two Workers expose independent LSP features without Monaco", async ({
       pending.get(message.id)?.(message);
       pending.delete(message.id);
     }
-    return { worker, send, request };
+    return { send, request };
   }
   const dsl = createWorker();
-  await import("../src/server.worker.ts");
+  await import("../src/ls-workers/gts.worker.ts");
   const ts = createWorker();
-  await import("../src/ts7.worker.ts");
-  const ready = new Promise((resolve) => {
-    port1.onmessage = ({ data }) => resolve(data);
-  });
-  await ts.worker.onmessage({ ports: [port2] });
-  expect(await ready).toEqual({ ready: true });
+  await import("../src/ls-workers/ts.worker.ts");
+  const connect = vi.fn(() =>
+    ts.request<{ pipe: string }>("typescript/initializeAPIConnection"),
+  );
   const init = {
     processId: null,
     rootUri: "file:///workspace",
