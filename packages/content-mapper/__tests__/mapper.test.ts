@@ -1,6 +1,6 @@
 import { test, expect } from "vitest";
 import { createConnection } from "../src/connection.ts";
-import { openProject } from "../src/project.ts";
+import { openNodeProject } from "../src/node-project.ts";
 import {
   mkdtempSync,
   mkdirSync,
@@ -85,22 +85,22 @@ test("fingerprints nearest gamingTs config and honors explicit overrides", ({
     '{"gamingTs":{"providerImportSource":"root"}}',
   );
   writeFileSync(fileName, "");
-  const before = openProject(project, {});
+  const before = openNodeProject(project, {});
   expect(before.watchedFiles).toContain(pkg);
   expect(before.configFor(fileName).providerImportSource).toBe("root");
   writeFileSync(pkg, '{"gamingTs":{"providerImportSource":"nested"}}');
-  const initial = openProject(project, {});
+  const initial = openNodeProject(project, {});
   expect(before.configIdentity).not.toBe(initial.configIdentity);
   expect(before.configFor(fileName).providerImportSource).toBe("root");
   expect(initial.configFor(fileName).providerImportSource).toBe("nested");
   expect(initial.watchedFiles).toContain(pkg);
   expect(
-    openProject(project, { providerImportSource: "explicit" }).configFor(
+    openNodeProject(project, { providerImportSource: "explicit" }).configFor(
       fileName,
     ).providerImportSource,
   ).toBe("explicit");
   writeFileSync(pkg, "{}");
-  const refreshed = openProject(project, {});
+  const refreshed = openNodeProject(project, {});
   expect(initial.configIdentity).not.toBe(refreshed.configIdentity);
   expect(refreshed.configFor(fileName).providerImportSource).toBe("root");
 });

@@ -5,28 +5,30 @@
   "type": "module",
   "files": ["dist"],
   "exports": {
-    "./browser": "./dist/browser.js",
-    "./node": "./dist/mapper.js"
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
   },
   "typescript": {
     "contentMapper": {
       "extensions": [".gts"],
-      "exec": ["node", "dist/mapper.js"],
+      "exec": ["node", "dist/index.js"],
       "compilerOptions": [],
       "dynamicConfig": true
     }
   },
   "scripts": {
-    "build": "tsdown",
+    "build": "tsdown --platform=node --no-fixed-extension",
     "test": "vitest",
     "check:example": "tsc -p ../../examples/local/tsconfig.json --runExternalCode"
   },
   "dependencies": {
+    "@gytx-ai-slops/ts-browser-content-mapper": "~0.1.1",
     "@gi-tcg/gts-transpiler": "workspace:*",
     "vscode-jsonrpc": "8.2.0"
   },
   "devDependencies": {
-    "@gytx-ai-slops/ts-browser-content-mapper": "~0.1.1",
     "@types/node": "^24.3.0",
     "typescript": "catalog:"
   }

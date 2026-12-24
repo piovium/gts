@@ -205,13 +205,13 @@ importers:
       '@gi-tcg/gts-transpiler':
         specifier: workspace:*
         version: link:../transpiler
+      '@gytx-ai-slops/ts-browser-content-mapper':
+        specifier: ~0.1.1
+        version: 0.1.1
       vscode-jsonrpc:
         specifier: 8.2.0
         version: 8.2.0
     devDependencies:
-      '@gytx-ai-slops/ts-browser-content-mapper':
-        specifier: ~0.1.1
-        version: 0.1.1
       '@types/node':
         specifier: ^24.3.0
         version: 24.10.4

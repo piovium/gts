@@ -15,7 +15,7 @@ export interface Project extends OpenProjectResult {
   configFor(fileName: string): GtsConfig;
 }
 
-type OpenProject = (params: OpenProjectParams, options: GtsConfig) => Project;
+export type OpenProject = (params: OpenProjectParams, options: GtsConfig) => Project;
 
 // TypeScript 7.1 contentmapper.schema.json, SpanMapFeature. Formatting is
 // owned by the GTS formatter. Diagnostic spans must not intercept LS queries.

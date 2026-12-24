@@ -7,7 +7,7 @@ import type { Project } from "./connection.ts";
 
 // Snapshot nested and ancestor manifests once per project. Use the same bytes
 // for the identity and for resolution, including missing ancestor manifests.
-export function openProject(
+export function openNodeProject(
   { configFileName }: OpenProjectParams,
   options: GtsConfig,
 ): Project {
