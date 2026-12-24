@@ -22,7 +22,7 @@ import {
   commonGtsVisitor,
   type ExternalizedBinding,
   type TranspileState,
-} from "../gts.ts";
+} from "../transform/gts.ts";
 import { createTypingStatement, type TypingFragment } from "./replacements.ts";
 import type { SourceRange } from "espolar";
 

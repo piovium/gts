@@ -15,7 +15,7 @@ import {
   type SourceRange,
   type PrinterContext,
 } from "espolar";
-import type { MappingKind } from "./projection.ts";
+import type { MappingKind } from "./types.ts";
 import type {
   TypingTranspileState,
   GTSAttributeNameHintStatement,
