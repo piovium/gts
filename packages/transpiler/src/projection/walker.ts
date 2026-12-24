@@ -78,6 +78,7 @@ export interface TypingTranspileState extends TranspileState {
   literalFromIdentifier: WeakSet<Literal>;
   /** Nodes that are last arguments of a CallExpression */
   lastArgNodes: WeakSet<Node>;
+  lastImportDeclaration?: ImportDeclaration;
   /** Nodes that have a diagnostic mappings to the top of the file */
   diagnosticsOnTopNodes: WeakSet<Node>;
   diagnosticSpans: {
@@ -348,7 +349,22 @@ export const gtsToTypingsWalker: Visitors<Node, TypingTranspileState> = {
         body.unshift(varDecl);
       }
     }
+    // TS 7 checks module order even across intervening statements. Split
+    // the runtime imports around the VM so either path order is unsorted
+    // and auto-imports are appended after the last top-level import.
     const importDecls: ImportDeclaration[] = [
+      {
+        type: "ImportDeclaration",
+        specifiers: [
+          {
+            type: "ImportSpecifier",
+            imported: { type: "Identifier", name: "TypingUtils" },
+            local: state.utilNsId,
+          },
+        ],
+        source: { type: "Literal", value: state.runtimeImportSource },
+        attributes: [],
+      },
       {
         type: "ImportDeclaration",
         specifiers: [
@@ -376,11 +392,6 @@ export const gtsToTypingsWalker: Visitors<Node, TypingTranspileState> = {
             imported: { type: "Identifier", name: "createBinding" },
             local: state.createBindingFnId,
           },
-          {
-            type: "ImportSpecifier",
-            imported: { type: "Identifier", name: "TypingUtils" },
-            local: state.utilNsId,
-          },
         ],
         source: { type: "Literal", value: state.runtimeImportSource },
         attributes: [],
@@ -393,6 +404,9 @@ export const gtsToTypingsWalker: Visitors<Node, TypingTranspileState> = {
       }
     }
     body.unshift(...importDecls);
+    state.lastImportDeclaration = body.findLast(
+      (stmt) => stmt.type === "ImportDeclaration",
+    );
     return {
       ...node,
       body,

@@ -70,7 +70,7 @@ pnpm --filter web test:browser
 | 接收者错误、隐式 action | 将合成接收者单独映到属性名或 action，真实名称保留独立映射，避免对 `obj` 和 `obj.` 生成相互重叠的长区间 |
 | 在 action 中刚输入 `:` | 为合成的 `__gts_fnArg.` 末尾单独保留零长 Verbatim，映回冒号后方，仅启用 Completion。相邻换行的映射落在分号后，不能用它查询成员 |
 | 自动导入的补全位置 | TS 先检查光标能否精确映回原文。`health MaxHealth` 的词尾紧接生成的右括号，落在逐字区间之外。mapper 在这类区间末尾补一个仅启用 Completion 的零宽 Verbatim |
-| 自动导入的写入位置 | TS 会过滤无法写回原文的导入编辑。投影在首条导入前和每条导入后的换行处保留零宽 Verbatim，仅启用 CodeActions。合成导入的插入点映回文件头注释之后，用户导入的插入点保留行尾注释 |
+| 自动导入的写入位置 | TS 7.1 在导入之间插入 `0;` 后仍会按模块名判断顺序。投影按 runtime、VM、runtime 的顺序生成导入，使 TS 将新导入追加到最后。仅在最后一条顶层导入后的换行处保留零宽 Verbatim，启用 CodeActions。有用户导入时保留行尾注释，否则映回文件头注释之后 |
 
 `features: 0` 仍会有诊断。空白生成区域中的错误也可能暴露给用户。优先修正生成逻辑和位置，已知可忽略的错误才使用范围和错误码限定的 `diagnosticDirectives`。禁用 TS Formatting，继续用 Prettier。特性选择和结果过滤分开处理。
 

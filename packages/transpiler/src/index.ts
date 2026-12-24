@@ -5,15 +5,14 @@ import {
   type ParseOptions,
 } from "./parse/index.ts";
 import { transform, type TranspileResult } from "./transform/index.ts";
-import { transformProjection } from "./transform/volar/index.ts";
-import type { Projection } from "./transform/volar/projection.ts";
+import { transformProjection } from "./projection/index.ts";
+import type { Projection, ProjectionOptions } from "./projection/types.ts";
 export type {
   Projection,
   ProjectionDecoration,
   ProjectionSegment,
-} from "./transform/volar/projection.ts";
+} from "./projection/types.ts";
 import type { TranspileOption } from "./transform/gts.ts";
-import type { ProjectionOptions } from "./transform/volar/index.ts";
 export { GtsTranspilerError } from "./error.ts";
 export type { AST } from "./types.ts";
 

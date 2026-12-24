@@ -65,7 +65,6 @@ export function getPrintOptions(
   state: TypingTranspileState,
   program: Program,
 ): PrintOptions<MappingKind> {
-  const start = importStart(source, program);
   return {
     source,
     // TS 7 distinguishes exact copies from equal-length replacements.
@@ -88,10 +87,6 @@ export function getPrintOptions(
     getTrailingComments: (node) => (node as Node).trailingComments,
     getMappingData: (node) => (node?.type === "Program" ? "program" : "source"),
     beforeWriteNode: ({ node, context }) => {
-      // Sorted imports may put a new module before the first synthetic import.
-      if (node.type === "ImportDeclaration" && context.generatedOffset === 0) {
-        context.writeMapped("", start, start, "autoImport");
-      }
       const fragment = state.fragments.get(node as Node);
       if (fragment) {
         const { diagnostic } = fragment;
@@ -107,10 +102,12 @@ export function getPrintOptions(
       }
     },
     afterWriteNode: ({ node, context, range }) => {
-      if (node.type !== "ImportDeclaration") return;
-      // TS inserts after the first line break following the preceding import.
+      if (node !== state.lastImportDeclaration) return;
+      // TS inserts after the first line break following the last import.
       // Isolate this exact edit position from adjacent source mappings.
-      const offset = range ? afterImport(source, range, node as Node) : start;
+      const offset = range
+        ? afterImport(source, range, node)
+        : importStart(source, program);
       context.write("\n");
       context.writeMapped("", offset, offset, "autoImport");
       if (range) context.write("\n");
@@ -142,6 +139,7 @@ export function getPrintOptions(
           const text = state.lastArgNodes.has(identifier) ? "," : "";
           // Keep the cursor immediately after the generated member dot for ":".
           const [start, end] = identifier.range;
+          // TODO `:<space><cursor>` not work
           const shortcut = !text && source[start - 1] === ":";
           context.writeMapped(
             text,

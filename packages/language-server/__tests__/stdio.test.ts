@@ -51,9 +51,9 @@ function installFixture(dir: string) {
     "typescript/package.json",
   );
   symlinkSync(dirname(ts), join(modules, "typescript"), "junction");
-  for (const file of ["vm.d.ts", "runtime.d.ts"]) {
-    copyFileSync(join(root, "examples/provider/dist", file), join(dir, file));
-  }
+  const provider = join(root, "examples/provider/dist");
+  copyFileSync(join(provider, "vm.d.ts"), join(dir, "vm.d.ts"));
+  copyFileSync(join(provider, "runtime.d.ts"), join(dir, "vm-runtime.d.ts"));
   writeFileSync(
     join(dir, "tsconfig.json"),
     JSON.stringify({
@@ -70,7 +70,7 @@ function installFixture(dir: string) {
           package: "@gi-tcg/gts-content-mapper",
           options: {
             providerImportSource: ".",
-            runtimeImportSource: "./runtime",
+            runtimeImportSource: "./vm-runtime",
           },
         },
       ],
@@ -130,7 +130,9 @@ test("TS auto-imports TS exports and GTS bindings into a GTS document", async ()
   const dir = mkdtempSync(join(tmpdir(), "gts-imports-"));
   onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
   installFixture(dir);
-  writeFileSync(join(dir, "stats.ts"), "export const MaxHealth = 10;");
+  // ./vm, ./vm-runtime and ./z-stats would be sorted. The next import
+  // (./cards.gts) must still be appended after the user's ./z-stats.
+  writeFileSync(join(dir, "z-stats.ts"), "export const MaxHealth = 10;");
   writeFileSync(
     join(dir, "cards.gts"),
     "define character { id 1201 as Barbara; health 10; energy 3; };",
@@ -156,7 +158,7 @@ test("TS auto-imports TS exports and GTS bindings into a GTS document", async ()
     ).items;
   let version = 1;
   for (const { name, from, line } of [
-    { name: "MaxHealth", from: "./stats", line: 2 },
+    { name: "MaxHealth", from: "./z-stats", line: 2 },
     { name: "Barbara", from: "./cards.gts", line: 3 },
   ]) {
     const missing = (await diagnostics()).find(

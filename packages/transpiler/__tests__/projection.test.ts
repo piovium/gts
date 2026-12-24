@@ -63,13 +63,15 @@ test.each([
   ["", "/** Docs */\nconst x = DamageType;"],
   ['import { A } from "./a.gts" // keep\r\n', "DamageType;"],
   ['import "./a.gts"; /* keep\nme */\n', "\nDamageType;"],
+  ['import "./a";\nimport "./z"; // keep\n', "DamageType;"],
   ["", 'import "./a.gts"; DamageType;'],
 ])("maps new imports after %j and before %j", (prefix, rest) => {
   const { text, segments } = projectGts(prefix + rest, "a.gts", {
     typeCheckingOnly: false,
   });
   const anchors = segments.filter((s) => s.usage === "autoImport");
-  const last = anchors.at(-1)!;
+  expect(anchors).toHaveLength(1);
+  const last = anchors[0];
   expect(last.originalStart).toBe(prefix.length);
   expect(text[last.virtualStart - 1]).toBe("\n");
   expect(last.kind).toBe("verbatim");
