@@ -43,26 +43,24 @@ export function createTypeScriptQueries(
     if (!sdk) return;
     try {
       // The TS client owns didOpen/didChange/didClose. Never replace its overlay.
-      let snapshot = await sdk.api.getCurrentLanguageServerSnapshot();
-      try {
-        let project = await snapshot.getDefaultProjectForFile(uri.fsPath);
-        // didChange may have updated the overlay but not rebuilt its program.
-        if (project?.dirty) {
-          const previous = snapshot;
-          snapshot = await sdk.api.getCurrentLanguageServerSnapshot(
+      await using initSnapshot =
+        await sdk.api.getCurrentLanguageServerSnapshot();
+      let project = await initSnapshot.getDefaultProjectForFile(uri.fsPath);
+      await using updatedSnapshot = project?.dirty
+        ? await sdk.api.getCurrentLanguageServerSnapshot(
             { ensurePrograms: [project.id] },
-            previous,
-          );
-          await previous.dispose();
-          project = snapshot.getProject(project.id);
-        }
-        const file = await project?.program.getSourceFile(uri.fsPath);
-        if (!project || !file || file.originalText !== document.getText())
-          return;
-        return await run(project, file, sdk.ast);
-      } finally {
-        await snapshot.dispose();
+            initSnapshot,
+          )
+        : undefined;
+
+      if (project && updatedSnapshot) {
+        project = updatedSnapshot.getProject(project.id);
       }
+      const file = await project?.program.getSourceFile(uri.fsPath);
+      if (!project || !file || file.originalText !== document.getText()) {
+        return;
+      }
+      return await run(project, file, sdk.ast);
     } catch (error) {
       if (session === current) {
         session = undefined;
