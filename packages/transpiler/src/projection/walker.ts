@@ -81,11 +81,6 @@ export interface TypingTranspileState extends TranspileState {
   lastImportDeclaration?: ImportDeclaration;
   /** Nodes that have a diagnostic mappings to the top of the file */
   diagnosticsOnTopNodes: WeakSet<Node>;
-  diagnosticSpans: {
-    range: [number, number];
-    generatedStart: number;
-    length: number;
-  }[];
 }
 
 /**
@@ -407,6 +402,9 @@ export const gtsToTypingsWalker: Visitors<Node, TypingTranspileState> = {
     state.lastImportDeclaration = body.findLast(
       (stmt) => stmt.type === "ImportDeclaration",
     );
+    // Break espolar's source gap after the last import. Otherwise the gap
+    // and the auto-import insertion point can map to the same position.
+    body.splice(body.indexOf(state.lastImportDeclaration!) + 1, 0, EMPTY);
     return {
       ...node,
       body,

@@ -11,6 +11,7 @@ export interface ProjectionSegment {
   originalStart: number;
   originalEnd: number;
   kind: "verbatim" | "atom";
+  /** A completion maps every cursor in [originalStart, originalEnd] to virtualStart. */
   usage: "source" | "signature" | "completion" | "autoImport" | "diagnostic";
 }
 
@@ -21,7 +22,7 @@ export interface ProjectionDecoration {
 }
 
 export type MappingKind =
-  | "program"
+  | "unmapped"
   | "source"
   | "completion"
   | "autoImport"

@@ -1,4 +1,5 @@
 import { test, expect } from "vitest";
+import { SpanMap, SpanMapFeature } from "typescript/ast";
 import { createConnection } from "../src/connection.ts";
 import { openNodeProject } from "../src/node-project.ts";
 import {
@@ -68,6 +69,66 @@ test("reports parser failures at original UTF-16 offsets", async () => {
   expect(result.diagnostics).toMatchObject([
     { start: content.length, length: 0, code: 1 },
   ]);
+});
+
+test("TS sees exact cursors and full token ranges next to generated code", async () => {
+  const mapper = createConnection();
+  await mapper.openProject(params);
+  const content = [
+    "define character { id 1201 as Barbara; health 1,   ; };",
+    "define skill { :; };",
+    "const x =;",
+  ].join("\r\n");
+  const { text, mappings } = await mapper.transform({
+    projectHandle: "a",
+    fileName: "a.gts",
+    content,
+  });
+  const map = new SpanMap(
+    mappings!.map(([virtualStart, v, originalStart, o, kind, features]) => ({
+      virtualStart,
+      virtualEnd: virtualStart + v,
+      originalStart,
+      originalEnd: originalStart + o,
+      kind,
+      features,
+    })),
+  );
+  const comma = text.indexOf(", ,)") + 2;
+  const gap = content.indexOf(", ") + 1;
+  expect(
+    map.virtualToOriginalSpan({ pos: comma, end: comma + 1 }).range,
+  ).toEqual({
+    pos: gap,
+    end: gap + 3,
+  });
+  for (let i = 0; i <= 3; i++) {
+    const positions = map.originalToVirtualPositions(
+      gap + i,
+      SpanMapFeature.Completion,
+    );
+    expect(
+      positions.some(
+        ({ position, fidelity }) =>
+          position === (i === 0 ? comma - 1 : comma + 1) &&
+          SpanMap.isExact(fidelity),
+      ),
+    ).toBe(true);
+  }
+  for (const [prefix, original, token] of [
+    ["const ", "as ", "Barbara"],
+    ["__gts_fnArg.", ":", ";"],
+    ["const x =", "const x =", ";"],
+  ]) {
+    const pos = text.indexOf(prefix + token) + prefix.length;
+    const expected = content.indexOf(original + token) + original.length;
+    const mapped = map.virtualToOriginalSpan({ pos, end: pos + token.length });
+    expect(SpanMap.isExact(mapped.fidelity)).toBe(true);
+    expect(mapped.range).toEqual({
+      pos: expected,
+      end: expected + token.length,
+    });
+  }
 });
 
 test("fingerprints nearest gamingTs config and honors explicit overrides", ({

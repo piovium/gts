@@ -10,22 +10,28 @@ import type { Program } from "estree";
 import { getPrintOptions } from "./printer.ts";
 import type { PrintResult } from "espolar";
 import type { SourceInfo } from "../transform/index.ts";
-import type { MappingKind, Projection, ProjectionDecoration, ProjectionOptions, ProjectionSegment } from "./types.ts";
+import type {
+  MappingKind,
+  Projection,
+  ProjectionDecoration,
+  ProjectionOptions,
+  ProjectionSegment,
+} from "./types.ts";
 
 function normalizeProjection(
   source: string,
   { code, mappings }: PrintResult<MappingKind>,
-  diagnosticSpans: TypingTranspileState["diagnosticSpans"],
 ): Projection {
   const segments: ProjectionSegment[] = [];
   const decorations: ProjectionDecoration[] = [];
+  // espolar appends extra mappings after regular writes. A stable sort
+  // gives the actual token priority over a next-character fallback.
+  mappings.sort((a, b) => a.generatedStart - b.generatedStart);
   for (const m of mappings) {
-    // Ignore the fallback Program mapping emitted for a file with no
-    // source writes. It would cover the synthesized imports as well.
     const data = m.data;
-    if (data === "program") continue;
-    const anchor = data === "completion" || data === "autoImport";
-    if (m.generatedEnd === m.generatedStart && !anchor) continue;
+    if (data === "unmapped") continue;
+    const previous = segments.at(-1);
+    if (previous && m.generatedStart < previous.virtualEnd) continue;
     const start = Math.min(m.sourceStart, source.length);
     const end = Math.min(m.sourceEnd, source.length);
     if (
@@ -35,33 +41,38 @@ function normalizeProjection(
     ) {
       decorations.push({ start, end, kind: data });
     }
-    const text = code.slice(m.generatedStart, m.generatedEnd);
-    const exact = text === source.slice(start, end);
     const diagnostic = data === "diagnostic" || data === "directActionStub";
+    const virtualEnd = Math.min(m.generatedEnd, code.length);
+    const text = code.slice(m.generatedStart, virtualEnd);
+    const exact = !diagnostic && text === source.slice(start, end);
+    // Merge contiguous copies only after checking their text. This also
+    // absorbs zero-width gaps between adjacent statements without losing
+    // the empty source range of a standalone attribute hint.
+    if (
+      data === "source" &&
+      exact &&
+      previous?.kind === "verbatim" &&
+      previous.usage === "source" &&
+      previous.virtualEnd === m.generatedStart &&
+      previous.originalEnd === start
+    ) {
+      previous.virtualEnd = virtualEnd;
+      previous.originalEnd = end;
+      continue;
+    }
     let usage: ProjectionSegment["usage"] = "source";
-    if (anchor) usage = data;
+    if (data === "completion" || data === "autoImport") usage = data;
     else if (diagnostic) usage = "diagnostic";
     else if (!exact && text === "(") usage = "signature";
     segments.push({
       virtualStart: m.generatedStart,
-      virtualEnd: m.generatedEnd,
+      virtualEnd,
       originalStart: start,
       originalEnd: end,
-      kind: exact && !diagnostic ? "verbatim" : "atom",
+      kind: exact ? "verbatim" : "atom",
       usage,
     });
   }
-  for (const { range, generatedStart, length } of diagnosticSpans) {
-    segments.push({
-      virtualStart: generatedStart,
-      virtualEnd: generatedStart + length,
-      originalStart: range[0],
-      originalEnd: range[1],
-      kind: "atom",
-      usage: "diagnostic",
-    });
-  }
-  segments.sort((a, b) => a.virtualStart - b.virtualStart);
   return { text: code, segments, decorations };
 }
 
@@ -98,7 +109,6 @@ export function transformProjection(
     literalFromIdentifier: new WeakSet(),
     lastArgNodes: new WeakSet(),
     diagnosticsOnTopNodes: new WeakSet(),
-    diagnosticSpans: [],
   };
   // mark sourceNodes before the transformation
   walk(ast as AST.Node, state, {
@@ -121,5 +131,5 @@ export function transformProjection(
   });
 
   const result = print(newAst, getPrintOptions(sourceInfo.content, state, ast));
-  return normalizeProjection(sourceInfo.content, result, state.diagnosticSpans);
+  return normalizeProjection(sourceInfo.content, result);
 }

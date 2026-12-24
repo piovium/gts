@@ -26,6 +26,9 @@ test.each([true, false])(
       "// comment",
       "#!/usr/bin/env node\n",
       "const a = ;",
+      "const a =",
+      "define support { cost 1,; :; };",
+      "define support { :(); };",
       "define support { cost 1, ; };",
       "define support { cost 1; : }",
     ]) {
@@ -34,12 +37,18 @@ test.each([true, false])(
       let end = 0;
       for (const s of segments) {
         expect(s.virtualStart).toBeGreaterThanOrEqual(end);
-        if (s.usage === "completion" || s.usage === "autoImport") {
+        expect(s.virtualEnd).toBeGreaterThanOrEqual(s.virtualStart);
+        if (s.usage === "completion") {
+          expect(s.virtualEnd).toBe(s.virtualStart);
+          expect(content.slice(s.originalStart, s.originalEnd)).toMatch(
+            /^\s*$/,
+          );
+        } else if (s.usage === "autoImport") {
           expect(s.kind).toBe("verbatim");
           expect(s.virtualEnd).toBe(s.virtualStart);
           expect(s.originalEnd).toBe(s.originalStart);
-        } else {
-          expect(s.virtualEnd).toBeGreaterThan(s.virtualStart);
+        } else if (s.virtualStart === s.virtualEnd) {
+          expect(s.originalEnd).toBe(s.originalStart);
         }
         expect(s.virtualEnd).toBeLessThanOrEqual(text.length);
         expect(s.originalStart).toBeGreaterThanOrEqual(0);
@@ -71,21 +80,114 @@ test.each([
   });
   const anchors = segments.filter((s) => s.usage === "autoImport");
   expect(anchors).toHaveLength(1);
+  expect(text).not.toContain("\n0;");
   const last = anchors[0];
   expect(last.originalStart).toBe(prefix.length);
   expect(text[last.virtualStart - 1]).toBe("\n");
   expect(last.kind).toBe("verbatim");
 });
 
-test("a bare shortcut requests completion just after the member dot", () => {
-  const content = "define support { cost 1; :\n  :drawCards(1); };";
+test.each([
+  ["define support { cost 1; :", "\n  ", ":drawCards(1); };"],
+  ["define support { :", " \t  ", "};"],
+  ["define support { :", "", "; };"],
+  ["define support { :foo.", "  ", "; };"],
+  ["define x :(:", "\r\n ", ");"],
+])("maps the missing property in %s%j%s", (prefix, space, suffix) => {
+  const content = prefix + space + suffix;
   const { text, segments } = projectGts(content, "a.gts", {
     typeCheckingOnly: false,
   });
   const cursor = segments.find((s) => s.usage === "completion")!;
-  expect(cursor.originalStart).toBe(content.indexOf(":") + 1);
-  expect(text.slice(0, cursor.virtualStart)).toMatch(/__gts_fnArg\.$/);
-  expect(cursor.kind).toBe("verbatim");
+  expect(cursor).toMatchObject({
+    virtualEnd: cursor.virtualStart,
+    originalStart: prefix.length,
+    originalEnd: prefix.length + space.length,
+  });
+  expect(text[cursor.virtualStart - 1]).toBe(".");
+  if (!space) {
+    expect(segments).toContainEqual(
+      expect.objectContaining({
+        virtualStart: cursor.virtualStart,
+        virtualEnd: cursor.virtualStart + 1,
+        originalStart: prefix.length,
+        originalEnd: prefix.length + 1,
+      }),
+    );
+  }
+});
+
+test.each(["", " ", " \t "])(
+  "maps a missing final argument before %j",
+  (gap) => {
+    const prefix = "define support { cost 1,";
+    const { text, segments } = projectGts(prefix + gap + "; };", "a.gts", {
+      typeCheckingOnly: false,
+    });
+    const comma = text.indexOf(", ,)") + 2;
+    expect(segments).toContainEqual(
+      expect.objectContaining({
+        virtualStart: comma,
+        virtualEnd: comma + 1,
+        originalStart: prefix.length,
+        originalEnd: prefix.length + (gap.length || 1),
+      }),
+    );
+  },
+);
+
+test("keeps the empty attribute hint between adjacent braces", () => {
+  const content = "define character {};";
+  const { text, segments } = projectGts(content, "a.gts", {
+    typeCheckingOnly: false,
+  });
+  const dot = text.indexOf(".// @ts-ignore") + 1;
+  const cursor = content.indexOf("}");
+  expect(segments).toContainEqual({
+    virtualStart: dot,
+    virtualEnd: dot,
+    originalStart: cursor,
+    originalEnd: cursor,
+    kind: "verbatim",
+    usage: "source",
+  });
+});
+
+test("keeps both diagnostic endpoints of nested rewritten expressions", () => {
+  const content = "define x :(:name);";
+  const { text, segments } = projectGts(content, "a.gts", {
+    typeCheckingOnly: true,
+  });
+  const start = text.indexOf("(__gts_fnArg) =>");
+  const member = text.indexOf("__gts_fnArg.name");
+  const end = member + "__gts_fnArg.name".length;
+  const points = segments
+    .filter((s) => s.usage === "diagnostic" && s.virtualStart === s.virtualEnd)
+    .map((s) => [s.virtualStart, s.originalStart]);
+  expect(points).toEqual(
+    expect.arrayContaining([
+      [start, content.indexOf("(")],
+      [member, content.indexOf(":name")],
+      [end, content.indexOf(")")],
+      [end, content.indexOf(")") + 1],
+    ]),
+  );
+});
+
+test("maps the character after a recovered statement in a direct action", () => {
+  const prefix = "define x { const a =";
+  const { text, segments } = projectGts(prefix + " }", "a.gts", {
+    typeCheckingOnly: false,
+  });
+  const end = text.indexOf("}", text.indexOf("const a ="));
+  expect(segments).toContainEqual({
+    virtualStart: end,
+    virtualEnd: end + 1,
+    originalStart: prefix.length,
+    originalEnd: prefix.length + 1,
+    kind: "atom",
+    usage: "diagnostic",
+  });
 });
 
 test("keeps binding names, signature help and arguments independent", () => {
@@ -99,6 +201,15 @@ test("keeps binding names, signature help and arguments independent", () => {
     s.usage,
   ]);
   expect(spans).toContainEqual(["Barbara", "Barbara", "verbatim", "source"]);
+  const bindingEnd = source.indexOf("Barbara") + "Barbara".length;
+  const annotation = segments.find((s) =>
+    text.startsWith(": __gts_binding_type_0", s.virtualStart),
+  );
+  expect(annotation).toMatchObject({
+    originalStart: bindingEnd,
+    originalEnd: bindingEnd,
+    usage: "diagnostic",
+  });
   expect(spans).toContainEqual(["health", "health", "verbatim", "source"]);
   expect(spans).toContainEqual(["(", " ", "atom", "signature"]);
   expect(spans).toContainEqual(['"bad"', '"bad"', "verbatim", "source"]);

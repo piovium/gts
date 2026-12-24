@@ -15,7 +15,10 @@ export interface Project extends OpenProjectResult {
   configFor(fileName: string): GtsConfig;
 }
 
-export type OpenProject = (params: OpenProjectParams, options: GtsConfig) => Project;
+export type OpenProject = (
+  params: OpenProjectParams,
+  options: GtsConfig,
+) => Project;
 
 // TypeScript 7.1 contentmapper.schema.json, SpanMapFeature. Formatting is
 // owned by the GTS formatter. Diagnostic spans must not intercept LS queries.
@@ -37,23 +40,59 @@ function transform(
     ...config,
     typeCheckingOnly: false,
   });
+  // TS uses the first segment starting at a position. A diagnostic point
+  // before a token would hide that token from exact edits and diagnostics.
+  const spans = segments.filter(
+    (s, i) =>
+      s.usage !== "diagnostic" ||
+      s.virtualStart !== s.virtualEnd ||
+      segments[i + 1]?.virtualStart !== s.virtualStart,
+  );
   const mappings: SpanMapping[] = [];
-  for (const [i, s] of segments.entries()) {
+  for (const [i, s] of spans.entries()) {
+    const next = spans[i + 1];
+    if (s.usage === "completion") {
+      const atToken = next?.virtualStart === s.virtualStart;
+      if (
+        atToken &&
+        next.kind === "verbatim" &&
+        next.originalStart === s.originalStart &&
+        s.originalStart === s.originalEnd
+      ) {
+        continue;
+      }
+      // In `f(1, ,)` the second comma carries the missing-argument error.
+      // Use the unmapped space after the first comma for the initial cursor
+      // so the point doesn't shrink that diagnostic to zero characters.
+      const cursor =
+        atToken && text.endsWith(", ", s.virtualStart)
+          ? s.virtualStart - 1
+          : s.virtualStart;
+      // Volar clamped the entire whitespace run to the missing identifier.
+      // TS needs an exact position for each cursor to offer completions.
+      for (let offset = s.originalStart; offset <= s.originalEnd; offset++) {
+        mappings.push([cursor, 0, offset, 0, 0, features.completion]);
+      }
+      continue;
+    }
     mappings.push([
       s.virtualStart,
       s.virtualEnd - s.virtualStart,
       s.originalStart,
       s.originalEnd - s.originalStart,
       s.kind === "verbatim" ? 0 : 1,
-      features[s.usage],
+      // TS tries the first completion candidate. A replacement must not
+      // take precedence over the exact cursor at its boundary.
+      s.kind === "atom"
+        ? features[s.usage] & ~features.completion
+        : features[s.usage],
     ]);
-    // TS checks that the cursor maps back exactly before collecting auto-imports.
-    // In `health MaxHealth|` the generated ')' starts a gap just outside
-    // the half-open verbatim span. Preserve the cursor at that boundary.
-    const next = segments[i + 1];
+    // Both `health |` and `health MaxHealth|` can end at a generated ')'.
+    // Preserve the exact cursor when the next character has no source span.
     if (
-      s.kind === "verbatim" &&
-      s.usage === "source" &&
+      ((s.usage === "source" && s.kind === "verbatim") ||
+        s.usage === "signature") &&
+      s.virtualEnd > s.virtualStart &&
       next &&
       next.virtualStart > s.virtualEnd
     ) {

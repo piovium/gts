@@ -60,6 +60,21 @@ function afterImport(source: string, range: SourceRange, node: Node): number {
   return nextLine(source, offset) ?? range.start;
 }
 
+// A missing identifier or a recovered statement can point at the next
+// token, even though its printer doesn't emit that token itself.
+function mapNextCharacter(
+  context: PrinterContext<MappingKind>,
+  start: number,
+  data: "source" | "diagnostic",
+) {
+  context.createExtraMapping(
+    { start, end: Math.min(start + 1, context.source.length) },
+    context.generatedOffset,
+    context.generatedOffset + 1,
+    data,
+  );
+}
+
 export function getPrintOptions(
   source: string,
   state: TypingTranspileState,
@@ -67,8 +82,10 @@ export function getPrintOptions(
 ): PrintOptions<MappingKind> {
   return {
     source,
-    // TS 7 distinguishes exact copies from equal-length replacements.
-    combineMappingData: () => DO_NOT_COMBINE,
+    // Coalesce identical diagnostic boundaries on nested nodes, but keep
+    // equal-length replacements (e.g. a synthetic '(') separate from copies.
+    combineMappingData: (left, right) =>
+      left === "diagnostic" && right === left ? left : DO_NOT_COMBINE,
     isUntouched: (node) => {
       if (node.type === "Identifier" && (node as Identifier).isDummy) {
         return false;
@@ -85,24 +102,42 @@ export function getPrintOptions(
     printCommentsOnUntouchedNodes: true,
     getLeadingComments: (node) => (node as Node).leadingComments,
     getTrailingComments: (node) => (node as Node).trailingComments,
-    getMappingData: (node) => (node?.type === "Program" ? "program" : "source"),
-    beforeWriteNode: ({ node, context }) => {
+    // espolar adds a fallback when a node has no non-empty mapped writes.
+    // A Program would cover all imports, and a dummy already maps its cursor.
+    getMappingData: (node) =>
+      node?.type === "Program" ||
+      (node?.type === "Identifier" && (node as Identifier).isDummy)
+        ? "unmapped"
+        : "source",
+    beforeWriteNode: ({ node, context, range, isUntouched }) => {
       const fragment = state.fragments.get(node as Node);
       if (fragment) {
         const { diagnostic } = fragment;
         if (diagnostic) {
-          state.diagnosticSpans.push({
-            range: diagnostic.range,
-            generatedStart: context.generatedOffset + diagnostic.offset,
-            length: diagnostic.length,
-          });
+          const start = context.generatedOffset + diagnostic.offset;
+          context.createExtraMapping(
+            { start: diagnostic.range[0], end: diagnostic.range[1] },
+            start,
+            start + diagnostic.length,
+            "diagnostic",
+          );
         }
         context.write(fragment.text);
         return false;
       }
+      // Rewritten nodes can start or end in synthesized text. Keep both
+      // boundaries for diagnostics spanning the node, including its children.
+      if (range && !isUntouched && node.type !== "ImportDeclaration") {
+        context.writeMapped("", range.start, range.start, "diagnostic");
+      }
     },
-    afterWriteNode: ({ node, context, range }) => {
-      if (node !== state.lastImportDeclaration) return;
+    afterWriteNode: ({ node, context, range, isUntouched }) => {
+      if (node !== state.lastImportDeclaration) {
+        if (range && !isUntouched) {
+          context.writeMapped("", range.end, range.end, "diagnostic");
+        }
+        return;
+      }
       // TS inserts after the first line break following the last import.
       // Isolate this exact edit position from adjacent source mappings.
       const offset = range
@@ -110,7 +145,6 @@ export function getPrintOptions(
         : importStart(source, program);
       context.write("\n");
       context.writeMapped("", offset, offset, "autoImport");
-      if (range) context.write("\n");
     },
     printers: {
       // 1) Make the print of dummy identifier print nothing.
@@ -127,26 +161,50 @@ export function getPrintOptions(
         const identifier = node as Identifier;
         const receiver = state.receivers.get(identifier);
         if (receiver) {
-          state.diagnosticSpans.push({
-            ...receiver,
-            generatedStart: context.generatedOffset,
-          });
+          // A single atom maps both the receiver alone (a 'this' mismatch)
+          // and the full synthetic prefix of a non-callable member.
+          context.createExtraMapping(
+            { start: receiver.range[0], end: receiver.range[1] },
+            context.generatedOffset,
+            context.generatedOffset + receiver.length,
+            "diagnostic",
+          );
         }
         if (identifier.range && state.bindingNames.has(identifier)) {
           context.writeMapped(identifier.name, ...identifier.range);
+          // Volar clamped the generated type suffix to the end of the name.
+          // Keep the name itself verbatim so rename edits remain exact.
+          const start = context.generatedOffset;
           context.writeNode(node.typeAnnotation);
-        } else if (identifier.isDummy && identifier.range) {
-          const text = state.lastArgNodes.has(identifier) ? "," : "";
-          // Keep the cursor immediately after the generated member dot for ":".
-          const [start, end] = identifier.range;
-          // TODO `:<space><cursor>` not work
-          const shortcut = !text && source[start - 1] === ":";
-          context.writeMapped(
-            text,
+          const end = identifier.range[1];
+          context.createExtraMapping(
+            { start: end, end },
             start,
-            end,
-            shortcut ? "completion" : undefined,
+            context.generatedOffset,
+            "diagnostic",
           );
+        } else if (identifier.isDummy && identifier.range) {
+          const [start, end] = identifier.range;
+          const whitespaceEnd = end + /^\s*/.exec(source.slice(end))![0].length;
+          if (state.lastArgNodes.has(identifier)) {
+            context.writeMapped("", start, start, "completion");
+            // The diagnostic on the extra comma covers the whitespace or,
+            // if there's none, the next character.
+            const next = Math.min(end + 1, source.length);
+            context.writeMapped(",", start, Math.max(next, whitespaceEnd));
+            if (whitespaceEnd > end) {
+              // Volar clamped positions after the first space to the end
+              // of the one-character replacement.
+              context.writeMapped("", end + 1, whitespaceEnd, "completion");
+            }
+          } else {
+            // Every cursor in the skipped whitespace still belongs at the
+            // same virtual position, e.g. just after the member dot.
+            context.writeMapped("", start, whitespaceEnd, "completion");
+            if (whitespaceEnd === end && end < source.length) {
+              mapNextCharacter(context, start, "source");
+            }
+          }
         } else if (
           identifier.range &&
           state.attributeNameNodes.has(identifier)
@@ -252,6 +310,7 @@ export function getPrintOptions(
       ErrorStatement(node: any, context: PrinterContext<MappingKind>) {
         if (node.range) {
           context.writePreservedNode(node);
+          mapNextCharacter(context, node.range[1], "diagnostic");
         } else {
           // Emit a TS error indicate the error. This should not happen.
           context.write(

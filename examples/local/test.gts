@@ -15,6 +15,7 @@
 // along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
 import { A } from "./test2.gts";
+import { DamageType, DiceType } from "./enums";
 
 // export const add = (a: number, b: number) => {
 //   return a + b;

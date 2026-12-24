@@ -101,7 +101,7 @@ function launch(dir: string, entry: string, ...args: string[]) {
 
 async function startTs(dir: string, uri: string, text: string) {
   const rootUri = pathToFileURL(dir).href;
-  const { rpc } = launch(
+  const { rpc, exit } = launch(
     dir,
     join(dirname(packageJsonPath), "bin/tsc"),
     "--lsp",
@@ -123,7 +123,14 @@ async function startTs(dir: string, uri: string, text: string) {
     textDocument: { uri },
     position: { line: 4, character: 3 },
   });
-  return rpc;
+  return Object.assign(rpc, {
+    async shutdown() {
+      await rpc.sendRequest("shutdown");
+      await rpc.sendNotification("exit");
+      // Windows holds the fixture's working directory until TS exits.
+      await exit;
+    },
+  });
 }
 
 test("TS auto-imports TS exports and GTS bindings into a GTS document", async () => {
@@ -204,8 +211,7 @@ test("TS auto-imports TS exports and GTS bindings into a GTS document", async ()
     });
   }
   expect(await diagnostics()).toEqual([]);
-  await ts.sendRequest("shutdown");
-  await ts.sendNotification("exit");
+  await ts.shutdown();
 });
 
 test.for([
@@ -355,8 +361,7 @@ test.for([
         "health(value: number)",
       );
       expect(connections).toBe(1);
-      await ts.sendRequest("shutdown");
-      await ts.sendNotification("exit");
+      await ts.shutdown();
       ts = await startTs(dir, uri, text);
       expect((await signature())?.signatures[0].label).toContain(
         "health(value: number)",
@@ -391,6 +396,19 @@ test.for([
       const labels = list.items.map((item) => item.label);
       expect(labels).toContain("damage");
       expect(labels).not.toContain("~action");
+      // Manual completion goes directly to TS, including after whitespace.
+      await change("define skill { id 12011;\n:  \t\n};");
+      for (const character of [1, 2, 3, 4]) {
+        const members = await ts.sendRequest<CompletionList>(
+          "textDocument/completion",
+          {
+            textDocument,
+            position: { line: 1, character },
+            context: { triggerKind: 1 },
+          },
+        );
+        expect(members.items.map((item) => item.label)).toContain("damage");
+      }
       expect(connections).toBe(2);
     }
     const error = await change("// 🎮\r\ndefine character { health");
@@ -408,8 +426,7 @@ test.for([
     await client.sendNotification("textDocument/didClose", { textDocument });
     await client.sendRequest("shutdown");
     await client.sendNotification("exit");
-    await ts?.sendRequest("shutdown");
-    await ts?.sendNotification("exit");
+    await ts?.shutdown();
     expect(await exit).toEqual([0, null]);
   },
 );
