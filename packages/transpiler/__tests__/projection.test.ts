@@ -27,6 +27,7 @@ test.each([true, false])(
       "#!/usr/bin/env node\n",
       "const a = ;",
       "const a =",
+      "define x",
       "define support { cost 1,; :; };",
       "define support { :(); };",
       "define support { cost 1, ; };",
@@ -174,20 +175,53 @@ test("keeps both diagnostic endpoints of nested rewritten expressions", () => {
   );
 });
 
+test.each([";", " ;const b = 1;const c = 2;"])(
+  "prefers the entire copied suffix %j over a recovery fallback",
+  (rest) => {
+    const prefix = "const a =";
+    const { text, segments } = projectGts(prefix + rest, "a.gts", {
+      typeCheckingOnly: false,
+    });
+    const start = text.indexOf(prefix) + prefix.length;
+    expect(
+      segments.filter((s) => s.virtualStart >= start && s.usage === "source"),
+    ).toEqual([
+      {
+        virtualStart: start,
+        virtualEnd: start + rest.length,
+        originalStart: prefix.length,
+        originalEnd: prefix.length + rest.length,
+        kind: "verbatim",
+        usage: "source",
+      },
+    ]);
+  },
+);
+
 test("maps the character after a recovered statement in a direct action", () => {
   const prefix = "define x { const a =";
   const { text, segments } = projectGts(prefix + " }", "a.gts", {
     typeCheckingOnly: false,
   });
   const end = text.indexOf("}", text.indexOf("const a ="));
-  expect(segments).toContainEqual({
-    virtualStart: end,
-    virtualEnd: end + 1,
-    originalStart: prefix.length,
-    originalEnd: prefix.length + 1,
-    kind: "atom",
-    usage: "diagnostic",
-  });
+  expect(segments.filter((s) => s.virtualStart === end)).toEqual([
+    {
+      virtualStart: end,
+      virtualEnd: end,
+      originalStart: prefix.length,
+      originalEnd: prefix.length,
+      kind: "atom",
+      usage: "diagnostic",
+    },
+    {
+      virtualStart: end,
+      virtualEnd: end + 1,
+      originalStart: prefix.length,
+      originalEnd: prefix.length + 1,
+      kind: "atom",
+      usage: "diagnostic",
+    },
+  ]);
 });
 
 test("keeps binding names, signature help and arguments independent", () => {

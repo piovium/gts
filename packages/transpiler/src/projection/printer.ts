@@ -12,6 +12,7 @@ import {
   type AST as EspolarAST,
   defaultPrinters,
   DO_NOT_COMBINE,
+  type Mapping,
   type SourceRange,
   type PrinterContext,
 } from "espolar";
@@ -20,6 +21,11 @@ import type {
   TypingTranspileState,
   GTSAttributeNameHintStatement,
 } from "./walker.ts";
+
+export interface MappingData {
+  priority: "main" | "fallback";
+  kind: MappingKind;
+}
 
 function nextLine(source: string, offset: number): number | undefined {
   const lineBreak = /^[ \t]*(?:\r\n?|[\n\u2028\u2029])/.exec(
@@ -60,18 +66,44 @@ function afterImport(source: string, range: SourceRange, node: Node): number {
   return nextLine(source, offset) ?? range.start;
 }
 
-// A missing identifier or a recovered statement can point at the next
-// token, even though its printer doesn't emit that token itself.
-function mapNextCharacter(
-  context: PrinterContext<MappingKind>,
-  start: number,
-  data: "source" | "diagnostic",
+function appendPoint(
+  context: PrinterContext<MappingData>,
+  kind: "completion" | "autoImport" | "diagnostic",
+  sourceStart: number,
+  sourceEnd = sourceStart,
 ) {
-  context.createExtraMapping(
-    { start, end: Math.min(start + 1, context.source.length) },
-    context.generatedOffset,
-    context.generatedOffset + 1,
-    data,
+  context.appendMapping({
+    sourceStart,
+    sourceEnd,
+    data: {
+      priority: "main",
+      kind,
+    },
+  });
+}
+
+function mapNextCharacter(
+  context: PrinterContext<MappingData>,
+  start: number,
+  kind: "source" | "diagnostic",
+) {
+  context.appendMapping({
+    sourceStart: start,
+    sourceEnd: start + 1,
+    generatedEnd: context.generatedOffset + 1,
+    data: { priority: "fallback", kind },
+  });
+}
+
+export function matchesSource(
+  source: string,
+  code: string,
+  mapping: Readonly<Mapping<MappingData>>,
+): boolean {
+  return (
+    mapping.data.kind === "verbatim" ||
+    source.slice(mapping.sourceStart, mapping.sourceEnd) ===
+      code.slice(mapping.generatedStart, mapping.generatedEnd)
   );
 }
 
@@ -79,13 +111,38 @@ export function getPrintOptions(
   source: string,
   state: TypingTranspileState,
   program: Program,
-): PrintOptions<MappingKind> {
+): PrintOptions<MappingData> {
   return {
     source,
-    // Coalesce identical diagnostic boundaries on nested nodes, but keep
-    // equal-length replacements (e.g. a synthetic '(') separate from copies.
-    combineMappingData: (left, right) =>
-      left === "diagnostic" && right === left ? left : DO_NOT_COMBINE,
+    mappingMode: "disjoint",
+    // At equal starts, keep points and real tokens ahead of recovery fallbacks.
+    sortMapping: (left, right) =>
+      Number(left.data.priority === "fallback") -
+      Number(right.data.priority === "fallback"),
+    filterMapping: (mapping) => mapping.data.kind !== "unmapped",
+    combineMapping(left, right) {
+      const leftKind = left.data.kind;
+      const rightKind = right.data.kind;
+      // Deduplicate nested diagnostic points without absorbing a whole atom.
+      if (
+        leftKind === "diagnostic" &&
+        rightKind === "diagnostic" &&
+        left.generatedStart === right.generatedEnd
+      ) {
+        return { priority: "main", kind: "diagnostic" };
+      }
+      // Equal-length replacements (e.g. a synthetic '(') must stay separate.
+      // Mark merged copies so we don't recheck a growing prefix on each write.
+      if (
+        (leftKind === "source" || leftKind === "verbatim") &&
+        rightKind === "source" &&
+        matchesSource(source, this.code, left) &&
+        matchesSource(source, this.code, right)
+      ) {
+        return { priority: "main", kind: "verbatim" };
+      }
+      return DO_NOT_COMBINE;
+    },
     isUntouched: (node) => {
       if (node.type === "Identifier" && (node as Identifier).isDummy) {
         return false;
@@ -104,23 +161,27 @@ export function getPrintOptions(
     getTrailingComments: (node) => (node as Node).trailingComments,
     // espolar adds a fallback when a node has no non-empty mapped writes.
     // A Program would cover all imports, and a dummy already maps its cursor.
-    getMappingData: (node) =>
-      node?.type === "Program" ||
-      (node?.type === "Identifier" && (node as Identifier).isDummy)
-        ? "unmapped"
-        : "source",
+    getMappingData: (node) => {
+      const kind =
+        node?.type === "Program" ||
+        (node?.type === "Identifier" && (node as Identifier).isDummy)
+          ? "unmapped"
+          : "source";
+      return { priority: "main", kind };
+    },
     beforeWriteNode: ({ node, context, range, isUntouched }) => {
       const fragment = state.fragments.get(node as Node);
       if (fragment) {
         const { diagnostic } = fragment;
         if (diagnostic) {
           const start = context.generatedOffset + diagnostic.offset;
-          context.createExtraMapping(
-            { start: diagnostic.range[0], end: diagnostic.range[1] },
-            start,
-            start + diagnostic.length,
-            "diagnostic",
-          );
+          context.appendMapping({
+            sourceStart: diagnostic.range[0],
+            sourceEnd: diagnostic.range[1],
+            generatedStart: start,
+            generatedEnd: start + diagnostic.length,
+            data: { priority: "main", kind: "diagnostic" },
+          });
         }
         context.write(fragment.text);
         return false;
@@ -128,23 +189,30 @@ export function getPrintOptions(
       // Rewritten nodes can start or end in synthesized text. Keep both
       // boundaries for diagnostics spanning the node, including its children.
       if (range && !isUntouched && node.type !== "ImportDeclaration") {
-        context.writeMapped("", range.start, range.start, "diagnostic");
+        appendPoint(context, "diagnostic", range.start);
       }
     },
-    afterWriteNode: ({ node, context, range, isUntouched }) => {
-      if (node !== state.lastImportDeclaration) {
-        if (range && !isUntouched) {
-          context.writeMapped("", range.end, range.end, "diagnostic");
-        }
-        return;
+    afterWriteNode: ({ node, context, range, isUntouched, generatedStart }) => {
+      // Report missing or invalid generated imports at the top of the file.
+      if (state.diagnosticsOnTopNodes.has(node as Node)) {
+        context.appendMapping({
+          sourceStart: 0,
+          sourceEnd: 1,
+          generatedStart,
+          data: { priority: "main", kind: "diagnostic" },
+        });
       }
-      // TS inserts after the first line break following the last import.
-      // Isolate this exact edit position from adjacent source mappings.
-      const offset = range
-        ? afterImport(source, range, node)
-        : importStart(source, program);
-      context.write("\n");
-      context.writeMapped("", offset, offset, "autoImport");
+      if (node === state.lastImportDeclaration) {
+        // TS inserts after the first line break following the last import.
+        // Isolate this exact edit position from adjacent source mappings.
+        const offset = range
+          ? afterImport(source, range, node)
+          : importStart(source, program);
+        context.write("\n");
+        appendPoint(context, "autoImport", offset);
+      } else if (range && !isUntouched) {
+        appendPoint(context, "diagnostic", range.end);
+      }
     },
     printers: {
       // 1) Make the print of dummy identifier print nothing.
@@ -163,12 +231,12 @@ export function getPrintOptions(
         if (receiver) {
           // A single atom maps both the receiver alone (a 'this' mismatch)
           // and the full synthetic prefix of a non-callable member.
-          context.createExtraMapping(
-            { start: receiver.range[0], end: receiver.range[1] },
-            context.generatedOffset,
-            context.generatedOffset + receiver.length,
-            "diagnostic",
-          );
+          context.appendMapping({
+            sourceStart: receiver.range[0],
+            sourceEnd: receiver.range[1],
+            generatedEnd: context.generatedOffset + receiver.length,
+            data: { priority: "main", kind: "diagnostic" },
+          });
         }
         if (identifier.range && state.bindingNames.has(identifier)) {
           context.writeMapped(identifier.name, ...identifier.range);
@@ -177,17 +245,17 @@ export function getPrintOptions(
           const start = context.generatedOffset;
           context.writeNode(node.typeAnnotation);
           const end = identifier.range[1];
-          context.createExtraMapping(
-            { start: end, end },
-            start,
-            context.generatedOffset,
-            "diagnostic",
-          );
+          context.appendMapping({
+            sourceStart: end,
+            sourceEnd: end,
+            generatedStart: start,
+            data: { priority: "main", kind: "diagnostic" },
+          });
         } else if (identifier.isDummy && identifier.range) {
           const [start, end] = identifier.range;
           const whitespaceEnd = end + /^\s*/.exec(source.slice(end))![0].length;
           if (state.lastArgNodes.has(identifier)) {
-            context.writeMapped("", start, start, "completion");
+            appendPoint(context, "completion", start);
             // The diagnostic on the extra comma covers the whitespace or,
             // if there's none, the next character.
             const next = Math.min(end + 1, source.length);
@@ -195,12 +263,12 @@ export function getPrintOptions(
             if (whitespaceEnd > end) {
               // Volar clamped positions after the first space to the end
               // of the one-character replacement.
-              context.writeMapped("", end + 1, whitespaceEnd, "completion");
+              appendPoint(context, "completion", end + 1, whitespaceEnd);
             }
           } else {
             // Every cursor in the skipped whitespace still belongs at the
             // same virtual position, e.g. just after the member dot.
-            context.writeMapped("", start, whitespaceEnd, "completion");
+            appendPoint(context, "completion", start, whitespaceEnd);
             if (whitespaceEnd === end && end < source.length) {
               mapNextCharacter(context, start, "source");
             }
@@ -213,33 +281,30 @@ export function getPrintOptions(
             identifier.name,
             identifier.range[0],
             identifier.range[1],
-            "gtsAttribute",
+            { priority: "main", kind: "gtsAttribute" },
           );
         } else {
           defaultPrinters.Identifier(node, context);
         }
       },
       Literal(node, context) {
-        const generatedStart = context.generatedOffset;
         let directActionStubRange: SourceRange | undefined;
         if (state.literalFromIdentifier.has(node) && node.range) {
           // For string literals generated from identifiers, add mappings from only the content of literal
           // to the identifier, so the highlight, auto-complete, etc. will work correctly.
           const text = JSON.stringify(node.value);
           context.write('"');
-          context.writeMapped(
-            text.slice(1, -1),
-            node.range[0],
-            node.range[1],
-            "literalFromId",
-          );
+          context.writeMapped(text.slice(1, -1), node.range[0], node.range[1], {
+            priority: "main",
+            kind: "literalFromId",
+          });
           context.write('"');
         } else if (state.attributeNameNodes.has(node) && node.range) {
           context.writeMapped(
             node.raw ?? JSON.stringify((node as EspolarAST.Literal).value),
             node.range[0],
             node.range[1],
-            "gtsAttribute",
+            { priority: "main", kind: "gtsAttribute" },
           );
         } else if (
           (directActionStubRange = state.directActionStubRange.get(node))
@@ -251,63 +316,24 @@ export function getPrintOptions(
             node.raw ?? JSON.stringify((node as EspolarAST.Literal).value),
             directActionStubRange.start,
             directActionStubRange.start + 1,
-            "directActionStub",
+            { priority: "main", kind: "directActionStub" },
           );
         } else {
           defaultPrinters.Literal(node, context);
-        }
-        // For generated `import xxx from "yyy"`, add mappings from xxx and yyy
-        // to the top-of-file for diagnostics around missing / wrong imports. [[1]]
-        if (state.diagnosticsOnTopNodes.has(node)) {
-          const generatedEnd = context.generatedOffset;
-          context.createExtraMapping(
-            { start: 0, end: 1 },
-            generatedStart,
-            generatedEnd,
-            "diagnostic",
-          );
-        }
-      },
-      // Same as [[1]]
-      ImportDefaultSpecifier(node, context) {
-        const generatedStart = context.generatedOffset;
-        defaultPrinters.ImportDefaultSpecifier(node, context);
-        if (state.diagnosticsOnTopNodes.has(node)) {
-          const generatedEnd = context.generatedOffset;
-          context.createExtraMapping(
-            { start: 0, end: 1 },
-            generatedStart,
-            generatedEnd,
-            "diagnostic",
-          );
-        }
-      },
-      // Same as [[1]]
-      ImportSpecifier(node, context) {
-        const generatedStart = context.generatedOffset;
-        defaultPrinters.ImportSpecifier(node, context);
-        if (state.diagnosticsOnTopNodes.has(node)) {
-          const generatedEnd = context.generatedOffset;
-          context.createExtraMapping(
-            { start: 0, end: 1 },
-            generatedStart,
-            generatedEnd,
-            "diagnostic",
-          );
         }
       },
       // @ts-expect-error This is a custom node type that don't have typing.
       // @see `GTSAttributeNameHintStatement`
       GTSAttributeNameHintStatement(
         node: GTSAttributeNameHintStatement,
-        context: PrinterContext<MappingKind>,
+        context: PrinterContext<MappingData>,
       ) {
         context.writeNode(node.object as EspolarAST.Node);
         context.write(".");
         context.writeSource(node.whiteSpaceStart, node.whiteSpaceEnd);
         context.write("// @ts-ignore\nωAttrNameHint;");
       },
-      ErrorStatement(node: any, context: PrinterContext<MappingKind>) {
+      ErrorStatement(node: any, context: PrinterContext<MappingData>) {
         if (node.range) {
           context.writePreservedNode(node);
           mapNextCharacter(context, node.range[1], "diagnostic");
@@ -328,7 +354,10 @@ export function getPrintOptions(
           end: callLike.lParenRange[1],
         };
       }
-      return state.namedAttributeCalleeLParenRange.get(callLike.callee);
+      const range = state.namedAttributeCalleeLParenRange.get(callLike.callee);
+      if (range) {
+        return { start: range.start, end: Math.min(range.end, source.length) };
+      }
     },
   };
 }

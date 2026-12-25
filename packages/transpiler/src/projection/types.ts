@@ -24,6 +24,7 @@ export interface ProjectionDecoration {
 export type MappingKind =
   | "unmapped"
   | "source"
+  | "verbatim"
   | "completion"
   | "autoImport"
   | "diagnostic"

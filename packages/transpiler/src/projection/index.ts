@@ -1,72 +1,51 @@
 import type { AST } from "../types.ts";
 import { walk } from "zimmerframe";
-import { print } from "espolar";
+import { print, type PrintResult } from "espolar";
 import {
   initialTranspileState,
   type TranspileState,
 } from "../transform/gts.ts";
 import { gtsToTypingsWalker, type TypingTranspileState } from "./walker.ts";
 import type { Program } from "estree";
-import { getPrintOptions } from "./printer.ts";
-import type { PrintResult } from "espolar";
+import { getPrintOptions, matchesSource, type MappingData } from "./printer.ts";
 import type { SourceInfo } from "../transform/index.ts";
 import type {
-  MappingKind,
   Projection,
   ProjectionDecoration,
   ProjectionOptions,
   ProjectionSegment,
 } from "./types.ts";
 
-function normalizeProjection(
+function toProjection(
   source: string,
-  { code, mappings }: PrintResult<MappingKind>,
+  { code, mappings }: PrintResult<MappingData>,
 ): Projection {
   const segments: ProjectionSegment[] = [];
   const decorations: ProjectionDecoration[] = [];
-  // espolar appends extra mappings after regular writes. A stable sort
-  // gives the actual token priority over a next-character fallback.
-  mappings.sort((a, b) => a.generatedStart - b.generatedStart);
   for (const m of mappings) {
-    const data = m.data;
-    if (data === "unmapped") continue;
-    const previous = segments.at(-1);
-    if (previous && m.generatedStart < previous.virtualEnd) continue;
-    const start = Math.min(m.sourceStart, source.length);
-    const end = Math.min(m.sourceEnd, source.length);
+    const kind = m.data.kind;
+    const start = m.sourceStart;
+    const end = m.sourceEnd;
     if (
-      data === "gtsAttribute" ||
-      data === "literalFromId" ||
-      data === "directActionStub"
+      kind === "gtsAttribute" ||
+      kind === "literalFromId" ||
+      kind === "directActionStub"
     ) {
-      decorations.push({ start, end, kind: data });
+      decorations.push({ start, end, kind: kind });
     }
-    const diagnostic = data === "diagnostic" || data === "directActionStub";
-    const virtualEnd = Math.min(m.generatedEnd, code.length);
-    const text = code.slice(m.generatedStart, virtualEnd);
-    const exact = !diagnostic && text === source.slice(start, end);
-    // Merge contiguous copies only after checking their text. This also
-    // absorbs zero-width gaps between adjacent statements without losing
-    // the empty source range of a standalone attribute hint.
-    if (
-      data === "source" &&
-      exact &&
-      previous?.kind === "verbatim" &&
-      previous.usage === "source" &&
-      previous.virtualEnd === m.generatedStart &&
-      previous.originalEnd === start
-    ) {
-      previous.virtualEnd = virtualEnd;
-      previous.originalEnd = end;
-      continue;
-    }
+    const diagnostic = kind === "diagnostic" || kind === "directActionStub";
+    const exact = !diagnostic && matchesSource(source, code, m);
     let usage: ProjectionSegment["usage"] = "source";
-    if (data === "completion" || data === "autoImport") usage = data;
-    else if (diagnostic) usage = "diagnostic";
-    else if (!exact && text === "(") usage = "signature";
+    if (kind === "completion" || kind === "autoImport") {
+      usage = kind;
+    } else if (diagnostic) {
+      usage = "diagnostic";
+    } else if (!exact && code.slice(m.generatedStart, m.generatedEnd) === "(") {
+      usage = "signature";
+    }
     segments.push({
       virtualStart: m.generatedStart,
-      virtualEnd,
+      virtualEnd: m.generatedEnd,
       originalStart: start,
       originalEnd: end,
       kind: exact ? "verbatim" : "atom",
@@ -131,5 +110,5 @@ export function transformProjection(
   });
 
   const result = print(newAst, getPrintOptions(sourceInfo.content, state, ast));
-  return normalizeProjection(sourceInfo.content, result);
+  return toProjection(sourceInfo.content, result);
 }
