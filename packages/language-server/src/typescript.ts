@@ -97,29 +97,32 @@ export function createTypeScriptQueries(
           document.offsetAt(position),
           ts.SpanMapFeature.Completion,
         );
-        // At a bare ':' the adjacent statement may map to the same offset.
-        const dot = positions?.find(
-          ({ position }) => file.text[position - 1] === ".",
-        );
-        if (!dot) return;
-        const result = await project.languageService.getCompletionsAtPosition(
-          file.fileName,
-          dot.position,
-        );
-        if (!result) return;
-        return {
-          isIncomplete: result.isIncomplete,
-          items: result.entries.map(
-            ({ name, kind, detail, sortText, insertText, filterText }) => ({
-              label: name,
-              kind,
-              detail,
-              sortText,
-              insertText,
-              filterText,
-            }),
-          ),
-        };
+        for (const { position } of positions ?? []) {
+          const propExpr = ts.getTokenAtPosition(file, position - 1)?.parent;
+          if (!propExpr || !ts.isPropertyAccessExpression(propExpr)) {
+            continue;
+          }
+          const result = await project.languageService.getCompletionsAtPosition(
+            file.fileName,
+            position,
+          );
+          if (!result) {
+            continue;
+          }
+          return {
+            isIncomplete: result.isIncomplete,
+            items: result.entries.map(
+              ({ name, kind, detail, sortText, insertText, filterText }) => ({
+                label: name,
+                kind,
+                detail,
+                sortText,
+                insertText,
+                filterText,
+              }),
+            ),
+          };
+        }
       });
     },
     signatureHelp(document, position) {
@@ -129,11 +132,14 @@ export function createTypeScriptQueries(
           ts.SpanMapFeature.SignatureHelp,
         );
         for (const { position } of positions ?? []) {
-          if (file.text[position - 1] !== "(") continue;
           const call = ts.getTokenAtPosition(file, position - 1).parent;
-          if (!call || !ts.isCallExpression(call)) continue;
+          if (!call || !ts.isCallExpression(call)) {
+            continue;
+          }
           const callee = call.expression;
-          if (!ts.isPropertyAccessExpression(callee)) continue;
+          if (!ts.isPropertyAccessExpression(callee)) {
+            continue;
+          }
           const signature = await project.checker.getResolvedSignature(call);
           const label =
             callee.name.getText() +

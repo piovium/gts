@@ -15,7 +15,6 @@ import type {
 } from "@volar/language-server";
 import type { TextDocument } from "vscode-languageserver-textdocument";
 import { URI } from "vscode-uri";
-import { isPublicCompletion } from "./completion.ts";
 
 interface Analysis {
   decorations: ProjectionDecoration[];
@@ -144,10 +143,6 @@ export function createGtsService(
         async provideCompletionItems(document, position, context) {
           if (context.triggerCharacter !== ":") return;
           const list = await queries.completions(document, position);
-          if (list)
-            list.items = list.items.filter(({ label }) =>
-              isPublicCompletion(label),
-            );
           return list;
         },
         provideSignatureHelp(document, position, context) {
