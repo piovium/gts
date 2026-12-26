@@ -28,16 +28,8 @@ function completionPoint(virtual: number, original: number): TypeScriptMapping {
 export function toTypeScriptMappings({
   segments,
 }: Projection): TypeScriptMapping[] {
-  // TS uses the first segment starting at a position. A diagnostic point
-  // before a token would hide that token from exact edits and diagnostics.
-  const spans = segments.filter(
-    (s, i) =>
-      s.usage !== "diagnostic" ||
-      s.virtualStart !== s.virtualEnd ||
-      segments[i + 1]?.virtualStart !== s.virtualStart,
-  );
   const mappings: TypeScriptMapping[] = [];
-  for (const [i, s] of spans.entries()) {
+  for (const [i, s] of segments.entries()) {
     if (s.usage === "completion") {
       // TS needs an exact position for each cursor in the whitespace run.
       for (let offset = s.originalStart; offset <= s.originalEnd; offset++) {
@@ -59,7 +51,7 @@ export function toTypeScriptMappings({
     ]);
     // Both `health |` and `health MaxHealth|` can end at a generated ')'.
     // Preserve the exact cursor when the next character has no source span.
-    const next = spans[i + 1];
+    const next = segments[i + 1];
     if (
       ((s.usage === "source" && s.kind === "verbatim") ||
         s.usage === "signature") &&

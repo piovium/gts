@@ -29,12 +29,24 @@ export interface MappingData {
   decoration?: ProjectionDecoration["kind"];
 
   // Printer-only flags, consumed before the projection is returned.
-  /** Sort a recovery mapping after points and tokens at the same generated offset. */
+  /** Prefer copied text over a recovery mapping at the same generated offset. */
   isRecoveryFallback?: boolean;
-  /** Discard espolar's automatic mapping before resolving overlaps. */
+  /** Discard an automatic mapping. */
   skipMapping?: boolean;
   /** Both halves of a merged span already matched the source. */
   verifiedVerbatim?: boolean;
+}
+
+// TS takes the first mapping at a given start. In disjoint mode, a non-empty
+// span (including a recovery fallback) suppresses any diagnostic point after it.
+function mappingPriority(mapping: Readonly<Mapping<MappingData>>): number {
+  if (
+    mapping.data.usage === "diagnostic" &&
+    mapping.generatedStart === mapping.generatedEnd
+  ) {
+    return 2;
+  }
+  return mapping.data.isRecoveryFallback ? 1 : 0;
 }
 
 function nextLine(source: string, offset: number): number | undefined {
@@ -76,19 +88,6 @@ function afterImport(source: string, range: SourceRange, node: Node): number {
   return nextLine(source, offset) ?? range.start;
 }
 
-function appendPoint(
-  context: PrinterContext<MappingData>,
-  usage: "completion" | "autoImport" | "diagnostic",
-  sourceStart: number,
-  sourceEnd = sourceStart,
-) {
-  context.appendMapping({
-    sourceStart,
-    sourceEnd,
-    data: { usage },
-  });
-}
-
 export function matchesSource(
   source: string,
   code: string,
@@ -101,6 +100,15 @@ export function matchesSource(
   );
 }
 
+function appendPoint(
+  context: PrinterContext<MappingData>,
+  usage: "completion" | "autoImport" | "diagnostic",
+  sourceStart: number,
+  sourceEnd = sourceStart,
+) {
+  context.appendMapping({ sourceStart, sourceEnd, data: { usage } });
+}
+
 export function getPrintOptions(
   source: string,
   state: TypingTranspileState,
@@ -110,21 +118,12 @@ export function getPrintOptions(
     source,
     mappingMode: "disjoint",
     sortMapping: (left, right) =>
-      Number(left.data.isRecoveryFallback ?? false) -
-      Number(right.data.isRecoveryFallback ?? false),
+      mappingPriority(left) - mappingPriority(right),
     filterMapping: (mapping) => !mapping.data.skipMapping,
     combineMapping(left, right) {
       // Decorations must keep their own source boundaries even when the
       // adjacent text has the same mapping usage.
       if (left.data.decoration || right.data.decoration) return DO_NOT_COMBINE;
-      // Deduplicate nested diagnostic points without absorbing a whole atom.
-      if (
-        left.data.usage === "diagnostic" &&
-        right.data.usage === "diagnostic" &&
-        left.generatedStart === right.generatedEnd
-      ) {
-        return { usage: "diagnostic" };
-      }
       // Equal-length replacements must stay separate.
       // Mark merged copies so we don't recheck a growing prefix on each write.
       if (
@@ -326,6 +325,7 @@ export function getPrintOptions(
         if (node.range) {
           context.writePreservedNode(node);
           // Keep the following character available for recovery diagnostics.
+          if (node.range[1] === source.length) return;
           context.appendMapping({
             sourceStart: node.range[1],
             sourceEnd: node.range[1] + 1,

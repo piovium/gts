@@ -164,27 +164,6 @@ test("keeps the empty attribute hint between adjacent braces", () => {
   });
 });
 
-test("keeps both diagnostic endpoints of nested rewritten expressions", () => {
-  const content = "define x :(:name);";
-  const { text, segments } = projectGts(content, "a.gts", {
-    typeCheckingOnly: true,
-  });
-  const start = text.indexOf("(__gts_fnArg) =>");
-  const member = text.indexOf("__gts_fnArg.name");
-  const end = member + "__gts_fnArg.name".length;
-  const points = segments
-    .filter((s) => s.usage === "diagnostic" && s.virtualStart === s.virtualEnd)
-    .map((s) => [s.virtualStart, s.originalStart]);
-  expect(points).toEqual(
-    expect.arrayContaining([
-      [start, content.indexOf("(")],
-      [member, content.indexOf(":name")],
-      [end, content.indexOf(")")],
-      [end, content.indexOf(")") + 1],
-    ]),
-  );
-});
-
 test.each([";", " ;const b = 1;const c = 2;"])(
   "prefers the entire copied suffix %j over a recovery fallback",
   (rest) => {
@@ -192,14 +171,14 @@ test.each([";", " ;const b = 1;const c = 2;"])(
     const { text, segments } = projectGts(prefix + rest, "a.gts", {
       typeCheckingOnly: false,
     });
-    const start = text.indexOf(prefix) + prefix.length;
+    const start = text.indexOf(prefix);
     expect(
       segments.filter((s) => s.virtualStart >= start && s.usage === "source"),
     ).toEqual([
       {
         virtualStart: start,
-        virtualEnd: start + rest.length,
-        originalStart: prefix.length,
+        virtualEnd: start + prefix.length + rest.length,
+        originalStart: 0,
         originalEnd: prefix.length + rest.length,
         kind: "verbatim",
         usage: "source",
@@ -215,14 +194,6 @@ test("maps the character after a recovered statement in a direct action", () => 
   });
   const end = text.indexOf("}", text.indexOf("const a ="));
   expect(segments.filter((s) => s.virtualStart === end)).toEqual([
-    {
-      virtualStart: end,
-      virtualEnd: end,
-      originalStart: prefix.length,
-      originalEnd: prefix.length,
-      kind: "atom",
-      usage: "diagnostic",
-    },
     {
       virtualStart: end,
       virtualEnd: end + 1,
@@ -273,18 +244,19 @@ test("distinguishes an attribute's generated '(' from a call's original '('", ()
   const { text, segments } = projectGts(content, "a.gts", {
     typeCheckingOnly: false,
   });
-  const parens = segments
-    .filter(
-      (s) =>
-        s.virtualStart < s.virtualEnd &&
-        content[s.originalStart] === "(" &&
-        text[s.virtualStart] === "(",
-    )
-    .map((s) => [s.originalStart, s.usage]);
-  expect(parens).toEqual([
-    [content.indexOf("("), "signature"],
-    [content.lastIndexOf("("), "source"],
-  ]);
+  for (const [callee, usage] of [
+    ["cost", "signature"],
+    ["drawCards", "source"],
+  ] as const) {
+    const pos = text.indexOf(callee + "(") + callee.length;
+    const span = segments.find(
+      (s) => s.virtualStart <= pos && pos < s.virtualEnd,
+    )!;
+    expect(span.usage).toBe(usage);
+    expect(span.originalStart + (pos - span.virtualStart)).toBe(
+      content.indexOf(callee + "(") + callee.length,
+    );
+  }
 });
 
 test("decorations preserve the mapping of the underlying token", () => {
