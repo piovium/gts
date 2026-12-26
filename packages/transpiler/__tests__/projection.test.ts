@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { test, expect } from "vitest";
-import { projectGts, toTypeScriptMappings } from "../src/index.ts";
+import { projectGts } from "../src/index.ts";
 
 const example = readFileSync(
   new URL("../../../examples/local/test.gts", import.meta.url),
@@ -216,15 +216,6 @@ test("keeps binding names, signature help and arguments independent", () => {
     s.usage,
   ]);
   expect(spans).toContainEqual(["Barbara", "Barbara", "verbatim", "source"]);
-  const bindingEnd = source.indexOf("Barbara") + "Barbara".length;
-  const annotation = segments.find((s) =>
-    text.startsWith(": __gts_binding_type_0", s.virtualStart),
-  );
-  expect(annotation).toMatchObject({
-    originalStart: bindingEnd,
-    originalEnd: bindingEnd,
-    usage: "diagnostic",
-  });
   expect(spans).toContainEqual(["health", "health", "verbatim", "source"]);
   expect(spans).toContainEqual(["(", " ", "atom", "signature"]);
   expect(spans).toContainEqual(['"bad"', '"bad"', "verbatim", "source"]);
@@ -290,24 +281,6 @@ test("decorations preserve the mapping of the underlying token", () => {
         : { usage: "source", kind: "verbatim" },
     );
   }
-});
-
-test.each([
-  ["define support { :", "; };"],
-  ["define support { cost 1,", ",2; };"],
-])("expands whitespace into completion points after %s", (prefix, suffix) => {
-  const projection = projectGts(prefix + " \t " + suffix, "a.gts", {
-    typeCheckingOnly: false,
-  });
-  const cursors = projection.segments.filter((s) => s.usage === "completion");
-  expect(cursors).toHaveLength(1);
-  const { virtualStart } = cursors[0];
-  const points = toTypeScriptMappings(projection).filter(
-    ([start, , , , , features]) => start === virtualStart && features === 4,
-  );
-  expect(points).toEqual(
-    [0, 1, 2, 3].map((i) => [virtualStart, 0, prefix.length + i, 0, 0, 4]),
-  );
 });
 
 test("repeated receivers and implicit actions have local diagnostic spans", () => {

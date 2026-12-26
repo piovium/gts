@@ -1,14 +1,5 @@
-import type { Projection, ProjectionSegment } from "./types.ts";
-
-// TypeScript 7.1 contentmapper.schema.json. This subset needs no SDK at runtime.
-export type TypeScriptMapping = [
-  virtualStart: number,
-  virtualLength: number,
-  originalStart: number,
-  originalLength: number,
-  kind: 0 | 1,
-  features: number,
-];
+import type { Projection, ProjectionSegment } from "@gi-tcg/gts-transpiler";
+import type { SpanMapping } from "@gytx-ai-slops/ts-browser-content-mapper";
 
 // SpanMapFeature. Formatting belongs to the GTS formatter, and diagnostic
 // spans must not intercept language service queries.
@@ -20,15 +11,13 @@ const features = {
   diagnostic: 0,
 } satisfies Record<ProjectionSegment["usage"], number>;
 
-function completionPoint(virtual: number, original: number): TypeScriptMapping {
+function completionPoint(virtual: number, original: number): SpanMapping {
   return [virtual, 0, original, 0, 0, features.completion];
 }
 
 /** Expand the compact projection only for consumers of TypeScript's span map. */
-export function toTypeScriptMappings({
-  segments,
-}: Projection): TypeScriptMapping[] {
-  const mappings: TypeScriptMapping[] = [];
+export function toTypeScriptMappings({ segments }: Projection): SpanMapping[] {
+  const mappings: SpanMapping[] = [];
   for (const [i, s] of segments.entries()) {
     if (s.usage === "completion") {
       // TS needs an exact position for each cursor in the whitespace run.

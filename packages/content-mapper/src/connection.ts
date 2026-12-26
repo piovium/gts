@@ -1,7 +1,6 @@
 import {
   GtsTranspilerError,
   projectGts,
-  toTypeScriptMappings,
   type GtsConfig,
 } from "@gi-tcg/gts-transpiler";
 import type {
@@ -10,6 +9,7 @@ import type {
   OpenProjectResult,
   TransformResult,
 } from "@gytx-ai-slops/ts-browser-content-mapper";
+import { toTypeScriptMappings } from "./typescript.ts";
 
 export interface Project extends OpenProjectResult {
   configFor(fileName: string): GtsConfig;

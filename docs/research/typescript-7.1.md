@@ -51,7 +51,7 @@ pnpm --filter web test:browser
 
 [projectGts](../../packages/transpiler/src/index.ts)通过宽松解析、[类型生成与打印](../../packages/transpiler/src/projection/index.ts)生成一份投影。它包含 TS 文本、位置区间和 DSL 装饰信息。打印时分别记录映射用途 `usage` 和可选的 `decoration`，保留改写节点两端的诊断位置。只有逐字相同且不带装饰的连续源码区间才能合并。
 
-[mapper](../../packages/content-mapper/src/connection.ts) 调用投影包的 [toTypeScriptMappings](../../packages/transpiler/src/projection/typescript.ts) 生成 TS 映射。TS 反查时优先选取同一起点的第一条映射，因此该函数会去掉遮住真实字符的零宽诊断位置。[投影测试](../../packages/transpiler/__tests__/projection.test.ts)覆盖空属性块、缺失参数、错误恢复和嵌套表达式的边界。
+[mapper](../../packages/content-mapper/src/connection.ts) 调用包内的 [toTypeScriptMappings](../../packages/content-mapper/src/typescript.ts) 生成 TS 映射。该函数按区间用途设置功能标志，并在生成代码的边界补充精确的补全位置。[投影测试](../../packages/transpiler/__tests__/projection.test.ts)覆盖空属性块、缺失参数、错误恢复和嵌套表达式的边界。[映射测试](../../packages/content-mapper/__tests__/mapper.test.ts)验证补全位置和诊断范围。
 
 ### 为什么不能只转换数组格式
 

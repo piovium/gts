@@ -483,8 +483,8 @@ importers:
         specifier: ^1.7.2
         version: 1.7.2
       espolar:
-        specifier: ~0.8.2
-        version: 0.8.2(@types/estree@1.0.9)
+        specifier: ~0.9.0
+        version: 0.9.0(@types/estree@1.0.9)
       esrap:
         specifier: 2.2.1
         version: 2.2.1
@@ -2249,8 +2249,8 @@ packages:
   '@types/vscode@1.120.0':
     resolution: {integrity: sha512-feaT4Rst+FkTch5zz/ZbNCxoIvo55YU80Be2kiL7OJcod4+CUYf2lUBPdIJzozNnSEMq1VRTGrWEcCGFB3fBmA==}
 
-  '@typescript-eslint/types@8.60.0':
-    resolution: {integrity: sha512-AsE7x2XaAK+CVbeih0Fvbn+r1qHxtpLDJ3XUuFcIinT318T90yHMJC+Zgv+jUuDjQQd06HKwxnDu6sz1IcTilA==}
+  '@typescript-eslint/types@8.77.0':
+    resolution: {integrity: sha512-NHEz9nEsuZ/r0TdZsix3DesI3E6RYtkg/AjvomHxMQxh0/UCmLf9Ie2SJ08gxosqbygj/GHlMl//cnaIjxb8aA==}
     engines: {node: ^18.18.0 || ^20.9.0 || >=21.1.0}
 
   '@typescript/typescript-aix-ppc64@7.1.2':
@@ -2885,8 +2885,8 @@ packages:
     resolution: {integrity: sha512-/veY75JbMK4j1yjvuUxuVsiS/hr/4iHs9FTT6cgTexxdE0Ly/glccBAkloH/DofkjRbZU3bnoj38mOmhkZ0lHw==}
     engines: {node: '>=12'}
 
-  espolar@0.8.2:
-    resolution: {integrity: sha512-08NC3PRogNx+yihQ/ZdQ7kkiPxjdpk79Agz8QuVnmQtC+MN6w/IXXTGtZbQX/+AcZBeAvefVf2bUVMXBX23QEw==}
+  espolar@0.9.0:
+    resolution: {integrity: sha512-tur6C/EiNxyMPN9F+WATtWRmbxKIbqrptQmLnfnN6UxUkvl6miQLtMr+XTl6SU+ItNB1cUcHUHQS8CsSNBItwA==}
     engines: {node: '>= 26.0.0'}
     peerDependencies:
       '@types/estree': ^1.0.9
@@ -6275,7 +6275,7 @@ snapshots:
 
   '@types/vscode@1.120.0': {}
 
-  '@typescript-eslint/types@8.60.0': {}
+  '@typescript-eslint/types@8.77.0': {}
 
   '@typescript/typescript-aix-ppc64@7.1.2':
     optional: true
@@ -6834,9 +6834,9 @@ snapshots:
 
   escape-string-regexp@5.0.0: {}
 
-  espolar@0.8.2(@types/estree@1.0.9):
+  espolar@0.9.0(@types/estree@1.0.9):
     dependencies:
-      '@typescript-eslint/types': 8.60.0
+      '@typescript-eslint/types': 8.77.0
       '@volar/source-map': 2.4.27
     optionalDependencies:
       '@types/estree': 1.0.9

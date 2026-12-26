@@ -10,7 +10,7 @@ import type {
 import {
   type PrintOptions,
   type AST as EspolarAST,
-  defaultPrinters,
+  getDefaultPrinters,
   DO_NOT_COMBINE,
   type Mapping,
   type SourceRange,
@@ -114,6 +114,10 @@ export function getPrintOptions(
   state: TypingTranspileState,
   program: Program,
 ): PrintOptions<MappingData> {
+  const defaultPrinters = getDefaultPrinters({
+    excludeGeneratedTypeAnnotation: (node) =>
+      state.bindingNames.has(node as Identifier),
+  });
   return {
     source,
     mappingMode: "disjoint",
@@ -123,7 +127,9 @@ export function getPrintOptions(
     combineMapping(left, right) {
       // Decorations must keep their own source boundaries even when the
       // adjacent text has the same mapping usage.
-      if (left.data.decoration || right.data.decoration) return DO_NOT_COMBINE;
+      if (left.data.decoration || right.data.decoration) {
+        return DO_NOT_COMBINE;
+      }
       // Equal-length replacements must stay separate.
       // Mark merged copies so we don't recheck a growing prefix on each write.
       if (
@@ -222,20 +228,7 @@ export function getPrintOptions(
             data: { usage: "diagnostic" },
           });
         }
-        if (identifier.range && state.bindingNames.has(identifier)) {
-          context.writeMapped(identifier.name, ...identifier.range);
-          // Volar clamped the generated type suffix to the end of the name.
-          // Keep the name itself verbatim so rename edits remain exact.
-          const start = context.generatedOffset;
-          context.writeNode(node.typeAnnotation);
-          const end = identifier.range[1];
-          context.appendMapping({
-            sourceStart: end,
-            sourceEnd: end,
-            generatedStart: start,
-            data: { usage: "diagnostic" },
-          });
-        } else if (identifier.isDummy && identifier.range) {
+        if (identifier.isDummy && identifier.range) {
           const [start, end] = identifier.range;
           const whitespaceEnd = end + /^\s*/.exec(source.slice(end))![0].length;
           if (state.missingFinalArguments.has(identifier)) {
@@ -269,7 +262,7 @@ export function getPrintOptions(
             { usage: "source", decoration: "gtsAttribute" },
           );
         } else {
-          defaultPrinters.Identifier(node, context);
+          return defaultPrinters.Identifier(node, context);
         }
       },
       Literal(node, context) {

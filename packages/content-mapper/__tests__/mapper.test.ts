@@ -1,7 +1,9 @@
 import { test, expect } from "vitest";
 import { SpanMap, SpanMapFeature } from "typescript/ast";
+import { projectGts } from "@gi-tcg/gts-transpiler";
 import { createConnection } from "../src/connection.ts";
 import { openNodeProject } from "../src/node-project.ts";
+import { toTypeScriptMappings } from "../src/typescript.ts";
 import {
   mkdtempSync,
   mkdirSync,
@@ -138,6 +140,24 @@ test("TS sees exact cursors and full token ranges next to generated code", async
       end: expected + token.length,
     });
   }
+});
+
+test.each([
+  ["define support { :", "; };"],
+  ["define support { cost 1,", ",2; };"],
+])("expands whitespace into completion points after %s", (prefix, suffix) => {
+  const projection = projectGts(prefix + " \t " + suffix, "a.gts", {
+    typeCheckingOnly: false,
+  });
+  const cursors = projection.segments.filter((s) => s.usage === "completion");
+  expect(cursors).toHaveLength(1);
+  const { virtualStart } = cursors[0];
+  const points = toTypeScriptMappings(projection).filter(
+    ([start, , , , , features]) => start === virtualStart && features === 4,
+  );
+  expect(points).toEqual(
+    [0, 1, 2, 3].map((i) => [virtualStart, 0, prefix.length + i, 0, 0, 4]),
+  );
 });
 
 test("fingerprints nearest gamingTs config and honors explicit overrides", ({
