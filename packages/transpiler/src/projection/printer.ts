@@ -161,13 +161,10 @@ export function getPrintOptions(
     // espolar adds a fallback when a node has no non-empty mapped writes.
     // A Program would cover all imports, and a dummy already maps its cursor.
     getMappingData: (node) => {
-      if (
+      const skipMapping =
         node?.type === "Program" ||
-        (node?.type === "Identifier" && (node as Identifier).isDummy)
-      ) {
-        return { usage: "source", skipMapping: true };
-      }
-      return { usage: "source" };
+        (node?.type === "Identifier" && (node as Identifier).isDummy);
+      return { usage: "source", skipMapping };
     },
     beforeWriteNode: ({ node, context, range, isUntouched }) => {
       const fragment = state.fragments.get(node as Node);
@@ -187,7 +184,8 @@ export function getPrintOptions(
         return false;
       }
       // Rewritten nodes can start or end in synthesized text. Keep both
-      // boundaries for diagnostics spanning the node, including its children.
+      // boundaries for diagnostics spanning the node, including its children. 
+      // See also (*)
       if (range && !isUntouched && node.type !== "ImportDeclaration") {
         appendPoint(context, "diagnostic", range.start);
       }
@@ -211,6 +209,7 @@ export function getPrintOptions(
         context.write("\n");
         appendPoint(context, "autoImport", offset);
       } else if (range && !isUntouched) {
+        // (*) here.
         appendPoint(context, "diagnostic", range.end);
       }
     },
