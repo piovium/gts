@@ -76,8 +76,8 @@ export interface TypingTranspileState extends TranspileState {
    * - sourceLength -= 2
    */
   literalFromIdentifier: WeakSet<Literal>;
-  /** Nodes that are last arguments of a CallExpression */
-  lastArgNodes: WeakSet<Node>;
+  /** Omitted final arguments that would otherwise become valid trailing commas. */
+  missingFinalArguments: WeakSet<Identifier>;
   lastImportDeclaration?: ImportDeclaration;
   /** Nodes that have a diagnostic mappings to the top of the file */
   diagnosticsOnTopNodes: WeakSet<Node>;
@@ -439,6 +439,10 @@ export const gtsToTypingsWalker: Visitors<Node, TypingTranspileState> = {
         }
       },
     );
+    const last = positionals.at(-1);
+    if (positionals.length > 1 && last?.type === "Identifier" && last.isDummy) {
+      state.missingFinalArguments.add(last);
+    }
     const returnValue: Identifier = {
       type: "Identifier",
       name: `__gts_attrRet_${state.idCounter++}`,

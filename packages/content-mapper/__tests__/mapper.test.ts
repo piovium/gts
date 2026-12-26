@@ -110,14 +110,23 @@ test("TS sees exact cursors and full token ranges next to generated code", async
     expect(
       positions.some(
         ({ position, fidelity }) =>
-          position === (i === 0 ? comma - 1 : comma + 1) &&
-          SpanMap.isExact(fidelity),
+          position === comma - 1 && SpanMap.isExact(fidelity),
       ),
     ).toBe(true);
   }
+  const member = content.indexOf(":;") + 1;
+  const cursor = text.indexOf("__gts_fnArg.;") + "__gts_fnArg.".length;
+  const [completion] = map.originalToVirtualPositions(
+    member,
+    SpanMapFeature.Completion,
+  );
+  expect(completion.position).toBe(cursor);
+  expect(SpanMap.isExact(completion.fidelity)).toBe(true);
+  expect(
+    map.virtualToOriginalSpan({ pos: cursor, end: cursor + 1 }).range,
+  ).toEqual({ pos: member, end: member });
   for (const [prefix, original, token] of [
     ["const ", "as ", "Barbara"],
-    ["__gts_fnArg.", ":", ";"],
     ["const x =", "const x =", ";"],
   ]) {
     const pos = text.indexOf(prefix + token) + prefix.length;

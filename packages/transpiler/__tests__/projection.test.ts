@@ -92,6 +92,8 @@ test.each([
   ["define support { cost 1; :", "\n  ", ":drawCards(1); };"],
   ["define support { :", " \t  ", "};"],
   ["define support { :", "", "; };"],
+  ["define support { :", "", "};"],
+  ["define support { :drawCards(:", "", "); };"],
   ["define support { :foo.", "  ", "; };"],
   ["define x :(:", "\r\n ", ");"],
 ])("maps the missing property in %s%j%s", (prefix, space, suffix) => {
@@ -107,7 +109,7 @@ test.each([
   });
   expect(text[cursor.virtualStart - 1]).toBe(".");
   if (!space) {
-    expect(segments).toContainEqual(
+    expect(segments).not.toContainEqual(
       expect.objectContaining({
         virtualStart: cursor.virtualStart,
         virtualEnd: cursor.virtualStart + 1,
@@ -126,6 +128,14 @@ test.each(["", " ", " \t "])(
       typeCheckingOnly: false,
     });
     const comma = text.indexOf(", ,)") + 2;
+    expect(segments.filter((s) => s.usage === "completion")).toMatchObject([
+      {
+        virtualStart: comma - 1,
+        virtualEnd: comma - 1,
+        originalStart: prefix.length,
+        originalEnd: prefix.length + gap.length,
+      },
+    ]);
     expect(segments).toContainEqual(
       expect.objectContaining({
         virtualStart: comma,
@@ -310,9 +320,11 @@ test("decorations preserve the mapping of the underlying token", () => {
   }
 });
 
-test("only the TypeScript span map expands whitespace into completion points", () => {
-  const prefix = "define support { :";
-  const projection = projectGts(prefix + " \t ; };", "a.gts", {
+test.each([
+  ["define support { :", "; };"],
+  ["define support { cost 1,", ",2; };"],
+])("expands whitespace into completion points after %s", (prefix, suffix) => {
+  const projection = projectGts(prefix + " \t " + suffix, "a.gts", {
     typeCheckingOnly: false,
   });
   const cursors = projection.segments.filter((s) => s.usage === "completion");

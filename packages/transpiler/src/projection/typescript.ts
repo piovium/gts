@@ -26,7 +26,6 @@ function completionPoint(virtual: number, original: number): TypeScriptMapping {
 
 /** Expand the compact projection only for consumers of TypeScript's span map. */
 export function toTypeScriptMappings({
-  text,
   segments,
 }: Projection): TypeScriptMapping[] {
   // TS uses the first segment starting at a position. A diagnostic point
@@ -39,27 +38,10 @@ export function toTypeScriptMappings({
   );
   const mappings: TypeScriptMapping[] = [];
   for (const [i, s] of spans.entries()) {
-    const next = spans[i + 1];
     if (s.usage === "completion") {
-      const atToken = next?.virtualStart === s.virtualStart;
-      if (
-        atToken &&
-        next.kind === "verbatim" &&
-        next.originalStart === s.originalStart &&
-        s.originalStart === s.originalEnd
-      ) {
-        continue;
-      }
-      // In `f(1, ,)` the second comma carries the missing-argument error.
-      // Use the unmapped space after the first comma for the initial cursor
-      // so the point doesn't shrink that diagnostic to zero characters.
-      const cursor =
-        atToken && text.endsWith(", ", s.virtualStart)
-          ? s.virtualStart - 1
-          : s.virtualStart;
       // TS needs an exact position for each cursor in the whitespace run.
       for (let offset = s.originalStart; offset <= s.originalEnd; offset++) {
-        mappings.push(completionPoint(cursor, offset));
+        mappings.push(completionPoint(s.virtualStart, offset));
       }
       continue;
     }
@@ -77,6 +59,7 @@ export function toTypeScriptMappings({
     ]);
     // Both `health |` and `health MaxHealth|` can end at a generated ')'.
     // Preserve the exact cursor when the next character has no source span.
+    const next = spans[i + 1];
     if (
       ((s.usage === "source" && s.kind === "verbatim") ||
         s.usage === "signature") &&

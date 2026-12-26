@@ -89,19 +89,6 @@ function appendPoint(
   });
 }
 
-function mapNextCharacter(
-  context: PrinterContext<MappingData>,
-  start: number,
-  usage: "source" | "diagnostic",
-) {
-  context.appendMapping({
-    sourceStart: start,
-    sourceEnd: start + 1,
-    generatedEnd: context.generatedOffset + 1,
-    data: { usage, isRecoveryFallback: true },
-  });
-}
-
 export function matchesSource(
   source: string,
   code: string,
@@ -223,14 +210,6 @@ export function getPrintOptions(
       }
     },
     printers: {
-      // 1) Make the print of dummy identifier print nothing.
-      //    Exception: if GTS attribute list's last argument is dummy, e.g.
-      //        foo bar, ;
-      //                ^~ here
-      //    Then the printed JS will be `foo(bar, )` which WILL NOT be syntax error in ES6.
-      //    So we mark the lastArg manually and print an additional comma
-      //    for this dummy identifier, i.e. `foo(bar,,)` and TypeScript will recognize the error.
-      // 2) Mark attribute names for editor decorations and signature help.
       Identifier(node, context) {
         const identifier = node as Identifier;
         const receiver = state.receivers.get(identifier);
@@ -260,24 +239,25 @@ export function getPrintOptions(
         } else if (identifier.isDummy && identifier.range) {
           const [start, end] = identifier.range;
           const whitespaceEnd = end + /^\s*/.exec(source.slice(end))![0].length;
-          if (state.lastArgNodes.has(identifier)) {
-            appendPoint(context, "completion", start);
-            // The diagnostic on the extra comma covers the whitespace or,
-            // if there's none, the next character.
+          if (state.missingFinalArguments.has(identifier)) {
+            // Map every cursor in the gap to the space in espolar's ", "
+            // separator so the extra comma keeps its full diagnostic range.
+            const cursor = context.generatedOffset - 1;
+            context.appendMapping({
+              sourceStart: start,
+              sourceEnd: whitespaceEnd,
+              generatedStart: cursor,
+              generatedEnd: cursor,
+              data: { usage: "completion" },
+            });
+            // A trailing comma is valid JS. Add another comma to make TS
+            // report the missing argument on the whitespace or next character.
             const next = Math.min(end + 1, source.length);
             context.writeMapped(",", start, Math.max(next, whitespaceEnd));
-            if (whitespaceEnd > end) {
-              // Volar clamped positions after the first space to the end
-              // of the one-character replacement.
-              appendPoint(context, "completion", end + 1, whitespaceEnd);
-            }
           } else {
             // Every cursor in the skipped whitespace still belongs at the
             // same virtual position, e.g. just after the member dot.
             appendPoint(context, "completion", start, whitespaceEnd);
-            if (whitespaceEnd === end && end < source.length) {
-              mapNextCharacter(context, start, "source");
-            }
           }
         } else if (
           identifier.range &&
@@ -345,7 +325,13 @@ export function getPrintOptions(
       ErrorStatement(node: any, context: PrinterContext<MappingData>) {
         if (node.range) {
           context.writePreservedNode(node);
-          mapNextCharacter(context, node.range[1], "diagnostic");
+          // Keep the following character available for recovery diagnostics.
+          context.appendMapping({
+            sourceStart: node.range[1],
+            sourceEnd: node.range[1] + 1,
+            generatedEnd: context.generatedOffset + 1,
+            data: { usage: "diagnostic", isRecoveryFallback: true },
+          });
         } else {
           // Emit a TS error indicate the error. This should not happen.
           context.write(

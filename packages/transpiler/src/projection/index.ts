@@ -71,7 +71,7 @@ export function transformProjection(
     namedAttributeCalleeLParenRange: new WeakMap(),
     directActionStubRange: new WeakMap(),
     literalFromIdentifier: new WeakSet(),
-    lastArgNodes: new WeakSet(),
+    missingFinalArguments: new WeakSet(),
     diagnosticsOnTopNodes: new WeakSet(),
   };
   // mark sourceNodes before the transformation
@@ -84,15 +84,6 @@ export function transformProjection(
     },
   });
   const newAst = walk(ast as AST.Node, state, gtsToTypingsWalker);
-  // mark lastArgNodes
-  walk(newAst as AST.Node, state, {
-    CallExpression(node, { state }) {
-      const lastArg = node.arguments.at(-1);
-      if (lastArg) {
-        state.lastArgNodes.add(lastArg);
-      }
-    },
-  });
 
   const result = print(newAst, getPrintOptions(sourceInfo.content, state, ast));
   return toProjection(sourceInfo.content, result);
