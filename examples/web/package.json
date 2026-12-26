@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test:browser": "pnpm build && node tests/browser.mjs"
+    "test": "pnpm build && vitest"
   },
   "dependencies": {
     "monaco-languageclient": "~10.7.0",
@@ -37,9 +37,11 @@
   "devDependencies": {
     "@gytx-ai-slops/ts-browser-content-mapper": "~0.1.2",
     "@types/node": "^24.10.1",
+    "@vitest/browser-playwright": "4.1.6",
     "playwright": "1.66.0",
     "typescript": "catalog:",
     "vite": "^8.0.0",
+    "vitest": "^4.1.6",
     "vite-plugin-solid": "^2.11.10",
     "@example/provider": "workspace:*",
     "gamingts-vscode": "workspace:*",

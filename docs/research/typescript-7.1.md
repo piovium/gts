@@ -45,7 +45,7 @@ pnpm --filter @gi-tcg/gts-content-mapper check:example
 pnpm --filter web test:browser
 ```
 
-[stdio 测试](../../packages/language-server/__tests__/stdio.test.ts)启动真实的 TS 和 DSL 服务，覆盖独立运行、API 复用、TS 重启和诊断去重。TS API 会话需要本地管道权限。[双 Worker 测试](../../examples/web/__tests__/ts7.test.ts)直接发送 LSP 消息。[浏览器测试](../../examples/web/tests/browser.mjs)在页面加载后断网，检查跨文件跳转、重命名和撤销、补全、签名、诊断以及每个 Worker 的增量同步。
+[stdio 测试](../../packages/language-server/__tests__/stdio.test.ts)启动真实的 TS 和 DSL 服务，覆盖独立运行、API 复用、TS 重启和诊断去重。TS API 会话需要本地管道权限。[双 Worker 测试](../../examples/web/__tests__/ts7.test.ts)直接发送 LSP 消息。[浏览器测试](../../examples/web/__tests__/editor.browser.test.ts)检查跨文件跳转、重命名和撤销、补全、签名、诊断、每个 Worker 的增量同步以及 WASM 加载失败时的提示。
 
 ## 投影与映射
 
