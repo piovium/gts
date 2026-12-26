@@ -6,14 +6,14 @@
 
 | 进程 | 文档 | 职责 |
 | --- | --- | --- |
-| `tsc --lsp --stdio` | TS、JS、GTS | 加载 content mapper，维护项目和未保存文本，提供类型诊断、悬停、补全、跳转和重命名 |
-| `gts-language-server --stdio` | GTS | Volar 3 提供语义高亮、`~action` CodeLens、解析诊断，以及 `:` 补全和属性空格签名提示 |
+| `tsc --lsp --stdio` | TS、JS、GTS | 加载 content mapper，维护项目和未保存文本，提供语义高亮、类型诊断、悬停、补全、跳转和重命名 |
+| `gts-language-server --stdio` | GTS | Volar 3 提供属性名区间、`~action` CodeLens、解析诊断，以及 `:` 补全和属性空格签名提示 |
 
 ### 编辑器接入
 
 1. 在项目安装 TypeScript 7.1+ 和 `@gi-tcg/gts-content-mapper`，参考[示例配置](../../examples/local/tsconfig.json)。只在可信工作区给 TS LS 传入 `initializationOptions.runExternalCode: true`。
 2. 将 `.gts` 的语言 ID 设为 `gaming-ts`，向两端分别发送一次打开、修改、关闭通知。普通 LSP 请求和响应各走各的连接。
-3. DSL LS 发起无参数请求 `gamingTs/typescriptApiConnection`。支持语义高亮动态注册的客户端会在 `initialized` 后收到请求，其他客户端会在首次需要类型信息时收到请求。客户端向当前 TS LS 转发 `custom/initializeAPISession`，参数为 `{}`。返回的 `pipe` 配合该 TS LS 所属 SDK 的绝对 `packageJsonPath` 交给 DSL LS。每次请求都要新建管道。
+3. DSL LS 首次需要类型信息时发起无参数请求 `gamingTs/typescriptApiConnection`。客户端向当前 TS LS 转发 `custom/initializeAPISession`，参数为 `{}`。返回的 `pipe` 配合该 TS LS 所属 SDK 的绝对 `packageJsonPath` 交给 DSL LS。每次请求都要新建管道。
 
 ```ts
 gts.onRequest("gamingTs/typescriptApiConnection", async () => {
@@ -24,13 +24,13 @@ gts.onRequest("gamingTs/typescriptApiConnection", async () => {
 
 [Node 入口](../../packages/language-server/src/node.ts)从对应 SDK 加载 `typescript/async` 和 `typescript/ast`。两端共用[查询实现](../../packages/language-server/src/typescript.ts)，复用 API 连接。每次查询取得当前快照和文件所属项目。如果 `didChange` 后项目仍标记为 `dirty`，仅对该项目请求 `ensurePrograms`。核对原文后按 `spanMap` 映射 UTF-16 偏移。冒号查询生成的成员访问，空格查询生成的调用签名。查询结束释放快照，TS 重启导致管道失效后重新申请一次，DSL LS 关闭时释放连接。
 
-[共享 Volar 插件](../../packages/language-server/src/plugin.ts)按文档快照缓存解析结果。属性、裸字符串和隐式 action 使用原文位置。已有 mapper 诊断时只显示一份解析错误。未接入 TS 的客户端可以返回 `null`，仍可使用语义高亮、CodeLens 和解析诊断。只支持一个语义高亮提供者的编辑器可为 `.gts` 优先选择 GamingTS。
+[共享 Volar 插件](../../packages/language-server/src/plugin.ts)按文档快照缓存解析结果。属性名和隐式 action 使用原文位置。已有 mapper 诊断时只显示一份解析错误。未接入 TS 的客户端可以返回 `null`，仍可使用属性名区间、CodeLens 和解析诊断。
 
 ### VS Code 和浏览器
 
 [VS Code 扩展](../../packages/vscode/src/extension.ts)注册推断项目的 mapper，跟踪 Native Preview 的 `onLanguageServerInitialized`。收到连接请求时调用当前 SDK 的 `initializeAPIConnection()`。工作区要启用支持 content mapper 的 TypeScript 7.1+ SDK。
 
-VS Code 在匹配度相同的语义高亮提供者中优先使用后注册的一方。Native Preview 在项目加载 mapper 时注册 `.gts`，因此 [DSL LS](../../packages/language-server/src/node.ts) 在请求 TS 会话后再通过 `client/registerCapability` 注册语义高亮。TS 重启时扩展会重启 DSL LS，重新建立连接和注册顺序。可以在 `examples/local/test.gts` 的 `health` 上运行 **Developer: Inspect Editor Tokens and Scopes**，检查类型 `method`、修饰符 `gtsAttribute` 和主题的斜体样式。
+VS Code 和 Monaco 共用[客户端装饰](../../packages/language-client-code/src/decoration.ts)。客户端向 DSL LS 发送 `gamingTs/attributeRanges`，参数为 `{ textDocument: { uri } }`，结果为 `{ attributes: Range[], unquotedStringLiterals: Range[] }`。客户端用斜体标记属性名，按字符串颜色显示转译器标记为 `literalFromId` 的属性值。元素图标和颜色由客户端按文本匹配。三项功能默认开启，VS Code 中的开关按优先级从高到低依次为 `gamingTs.decorations.elementIcons`、`gamingTs.decorations.attributes` 和 `gamingTs.decorations.unquotedStringLiterals`。语义高亮由 TS LS 提供。
 
 [网页示例](../../examples/web/src/client.ts)启动两个独立 Worker。TS LS 初始化后，每次收到连接请求，客户端都让 [TS Worker](../../examples/web/src/ts7.worker.ts) 调用 `server.initializeAPIConnection()`，返回 `{ pipe }`。WASM 宿主用 `api.NewLSPSession` 连接当前项目，DSL Worker 用 `connectAPI(pipe)` 获取 `typescript/async` 客户端。随机命名的 `BroadcastChannel` 承载 SDK 请求，编辑器的 LSP 消息仍走原连接。Mapper 的同步 Reactor API 有独立的会话，无法直接查询 LSP 快照。
 

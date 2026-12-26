@@ -54,6 +54,9 @@ const setupVscodeApiConfig = (): MonacoVscodeApiConfig => {
     userConfiguration: {
       json: JSON.stringify({
         "workbench.colorTheme": "Default Dark Modern",
+        "workbench.colorCustomizations": {
+          "debugTokenExpression.string": "#ce9178",
+        },
         "editor.guides.bracketPairsHorizontal": "active",
         "editor.wordBasedSuggestions": "off",
         "editor.experimental.asyncTokenization": true,
@@ -91,20 +94,6 @@ const setupVscodeApiConfig = (): MonacoVscodeApiConfig => {
                 language: GTS_LANGUAGE_ID,
                 scopeName: "source.gts",
                 path: "/workspace/GamingTS.tmLanguage.json",
-              },
-            ],
-            semanticTokenModifiers: [
-              {
-                id: "gtsAttribute",
-                description: "Attribute name for GamingTS",
-              },
-            ],
-            semanticTokenScopes: [
-              {
-                language: GTS_LANGUAGE_ID,
-                scopes: {
-                  "*.gtsAttribute": ["emphasis"],
-                },
               },
             ],
           },

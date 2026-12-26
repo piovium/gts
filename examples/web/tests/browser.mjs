@@ -53,6 +53,26 @@ try {
   const active = (name) =>
     page.locator("#files [aria-current]", { hasText: name }).waitFor();
   const underline = page.locator(".squiggly-error").first();
+  async function checkDecorations() {
+    await page.waitForFunction(() => {
+      const spans = [...document.querySelectorAll(".view-line span")];
+      const health = spans.find((s) => s.textContent === "health");
+      const hydro = spans.find((s) => s.textContent === "hydro");
+      const catalyst = spans.find((s) => s.textContent === "catalyst");
+      const icon = hydro?.previousElementSibling;
+      return (
+        health &&
+        getComputedStyle(health).fontStyle === "italic" &&
+        catalyst &&
+        getComputedStyle(catalyst).color === "rgb(206, 145, 120)" &&
+        icon &&
+        getComputedStyle(icon, "::before").content.includes(
+          "data:image/svg+xml",
+        ) &&
+        getComputedStyle(hydro).color === "rgb(72, 140, 203)"
+      );
+    });
+  }
   async function checkHealthDiagnostic() {
     await word("10").dblclick();
     await page.keyboard.insertText("false");
@@ -61,6 +81,7 @@ try {
     await page.keyboard.insertText("10");
     await underline.waitFor({ state: "hidden" });
   }
+  await checkDecorations();
   await tab("consumer.ts").click();
   await word("Barbara").click();
   await page.keyboard.press("F12");
@@ -86,6 +107,7 @@ try {
     .first()
     .dblclick();
   await word("health").waitFor();
+  await checkDecorations();
   await underline.waitFor({ state: "hidden" });
   await checkHealthDiagnostic();
   await word("health").dblclick();

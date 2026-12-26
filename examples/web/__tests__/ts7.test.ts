@@ -5,6 +5,7 @@ import type {
   CompletionItem,
   FullDocumentDiagnosticReport,
   InitializeResult,
+  Range,
   SemanticTokens,
   SignatureHelp,
 } from "vscode-languageclient/browser.js";
@@ -118,18 +119,29 @@ test("the two Workers expose independent LSP features without Monaco", async ({
     send({ method: "exit" });
   });
 
-  const { data } = await dsl.request<SemanticTokens>(
-    "textDocument/semanticTokens/full",
-    { textDocument },
+  expect(capabilities.semanticTokensProvider).toBeUndefined();
+  const attributeRanges = () =>
+    dsl.request<{ attributes: Range[]; unquotedStringLiterals: Range[] }>(
+      "gamingTs/attributeRanges",
+      { textDocument },
+    );
+  const lines = text.split("\n");
+  const health = lines.findIndex((line) => line.includes("health 10;"));
+  const character = lines[health].indexOf("health");
+  const { attributes, unquotedStringLiterals } = await attributeRanges();
+  expect(attributes).toContainEqual({
+    start: { line: health, character },
+    end: { line: health, character: character + 6 },
+  });
+  const values = unquotedStringLiterals.map(({ start, end }) =>
+    lines[start.line].slice(start.character, end.character),
   );
-  const { legend } = capabilities.semanticTokensProvider!;
-  const gts = 1 << legend.tokenModifiers.indexOf("gtsAttribute");
-  expect(data.some((n: number, i: number) => i % 5 === 4 && n & gts)).toBe(
-    true,
+  expect(values).toEqual(
+    expect.arrayContaining(["hydro", "catalyst", "mondstadt"]),
   );
+  expect(values).not.toContain("WhisperOfWater");
+  expect(connect).not.toHaveBeenCalled();
   const nativeLegend = native.capabilities.semanticTokensProvider!.legend;
-  expect(nativeLegend.tokenModifiers).not.toContain("gtsAttribute");
-  expect(legend.tokenTypes).not.toContain("variable");
   const tokens = await ts.request<SemanticTokens>(
     "textDocument/semanticTokens/full",
     { textDocument },
@@ -156,13 +168,11 @@ test("the two Workers expose independent LSP features without Monaco", async ({
     });
     return { line, character: character + 1 };
   }
-  const lines = text.split("\n");
-  const health = lines.findIndex((line) => line.includes("health 10;"));
   const signature = await dsl.request<SignatureHelp>(
     "textDocument/signatureHelp",
     {
       textDocument,
-      position: insert(health, lines[health].indexOf("health") + 6, " "),
+      position: insert(health, character + 6, " "),
       context: { triggerKind: 2, triggerCharacter: " ", isRetrigger: false },
     },
   );
@@ -189,6 +199,10 @@ test("the two Workers expose independent LSP features without Monaco", async ({
       textDocument: { ...textDocument, version: ++version },
       contentChanges: [{ text: "define character { health" }],
     },
+  });
+  expect(await attributeRanges()).toEqual({
+    attributes: [],
+    unquotedStringLiterals: [],
   });
   const diagnostics = await Promise.all(
     [ts, dsl].map(({ request }) =>

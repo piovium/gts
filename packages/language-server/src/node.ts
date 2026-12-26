@@ -9,7 +9,6 @@ import {
 } from "@volar/language-server/node.js";
 import { createGtsService } from "./plugin.ts";
 import { createTypeScriptQueries } from "./typescript.ts";
-import { createSemanticTokenService } from "./semantic-tokens.ts";
 
 interface TypeScriptApiConnection {
   pipe: string;
@@ -36,17 +35,13 @@ async function connect(connection: Connection) {
 const connection = createConnection();
 const server = createServer(connection);
 const queries = createTypeScriptQueries(connection, connect);
-const semantic = createSemanticTokenService();
-connection.onInitialize((params) => {
-  const result = server.initialize(params, createSimpleProject([]), [
-    createGtsService(queries),
-  ]);
-  return semantic.defer(params, result);
-});
-connection.onInitialized(async () => {
-  server.initialized();
-  await semantic.register(connection, queries);
-});
+
+connection.onInitialize((params) =>
+  server.initialize(params, createSimpleProject([]), [
+    createGtsService(connection, queries),
+  ]),
+);
+connection.onInitialized(() => server.initialized());
 connection.onShutdown(async () => {
   server.shutdown();
   await queries.dispose();

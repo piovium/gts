@@ -69,8 +69,8 @@ Run two independent language servers in the same workspace.
 
 | Server | Documents | Features |
 | --- | --- | --- |
-| `tsc --lsp --stdio` | TS, JS and GTS | Type checking, navigation, rename, hover, ordinary completions |
-| `gts-language-server --stdio` | GTS | Volar 3 semantic tokens, `~action` CodeLens, parser diagnostics, shortcut completions and attribute signature help |
+| `tsc --lsp --stdio` | TS, JS and GTS | Semantic tokens, type checking, navigation, rename, hover, ordinary completions |
+| `gts-language-server --stdio` | GTS | Attribute ranges, `~action` CodeLens, parser diagnostics, shortcut completions and attribute signature help |
 
 Send open, change and close notifications for `.gts` files to both servers
 with language ID `gaming-ts`. Enable `initializationOptions.runExternalCode`
@@ -88,10 +88,11 @@ gts.onRequest("gamingTs/typescriptApiConnection", async () => {
 ```
 
 The GTS server loads the matching SDK and queries the TS server directly.
-The client can return `null` when TS is unavailable. Syntax-based highlighting,
-CodeLens and parser diagnostics work independently. Editors that select a single
-semantic token provider should prefer GamingTS for `.gts` to style
-`method.gtsAttribute` and `string.gtsAttribute`.
+The client can return `null` when TS is unavailable. Attribute ranges, CodeLens
+and parser diagnostics work independently. Send `gamingTs/attributeRanges`
+with `{ textDocument: { uri } }` to get two arrays of LSP ranges, `attributes`
+and `unquotedStringLiterals`. VS Code and the Monaco example use these ranges
+to italicize attribute names and color unquoted string values.
 
 For command-line checking in a trusted project, run
 `pnpm exec tsc --noEmit --runExternalCode`.

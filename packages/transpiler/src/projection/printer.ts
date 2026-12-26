@@ -222,9 +222,7 @@ export function getPrintOptions(
       //    Then the printed JS will be `foo(bar, )` which WILL NOT be syntax error in ES6.
       //    So we mark the lastArg manually and print an additional comma
       //    for this dummy identifier, i.e. `foo(bar,,)` and TypeScript will recognize the error.
-      // 2) Add mapping data "gtsAttribute" to GTS attribute name identifiers and literals.
-      //    This will be recognized as "*.gtsAttribute" semantic token in language service plugin
-      //    and remapped to "emphasis" in the language client that rendered as italic.
+      // 2) Mark attribute names for editor decorations and signature help.
       Identifier(node, context) {
         const identifier = node as Identifier;
         const receiver = state.receivers.get(identifier);

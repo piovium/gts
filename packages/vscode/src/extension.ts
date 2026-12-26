@@ -1,6 +1,7 @@
 import * as vscode from "vscode";
 import { LanguageClient, TransportKind } from "vscode-languageclient/node.js";
 import type { ExtensionAPI, TypeScriptSDK } from "typescript/vscode";
+import { registerDecorations } from "@gi-tcg/gts-language-client-code/decoration";
 
 async function registerTypeScript(context: vscode.ExtensionContext) {
   if (
@@ -65,6 +66,7 @@ async function registerTypeScript(context: vscode.ExtensionContext) {
 
 export async function activate(context: vscode.ExtensionContext) {
   if (!vscode.workspace.isTrusted) return;
+  const getConnection = await registerTypeScript(context);
   const client = new LanguageClient(
     "gts-dsl",
     "GamingTS Language Server",
@@ -75,15 +77,42 @@ export async function activate(context: vscode.ExtensionContext) {
     },
     { documentSelector: [{ language: "gaming-ts" }] },
   );
-  const getConnection = (await registerTypeScript(context)) ?? (() => null);
+  let decorations: vscode.Disposable | undefined;
+  function configureDecorations() {
+    decorations?.dispose();
+    const config = vscode.workspace.getConfiguration("gamingTs.decorations");
+    decorations = vscode.Disposable.from(
+      ...registerDecorations(vscode, client, {
+        attributes: config.get("attributes", true),
+        unquotedStringLiterals: config.get("unquotedStringLiterals", true),
+        elementIcons: config.get("elementIcons", true),
+      }),
+    );
+  }
   context.subscriptions.push(
     client,
-    client.onRequest("gamingTs/typescriptApiConnection", getConnection),
+    client.onRequest(
+      "gamingTs/typescriptApiConnection",
+      getConnection ?? (() => null),
+    ),
     vscode.commands.registerCommand("gaming-ts.restart-server", async () => {
-      await vscode.commands.executeCommand("typescript.native-preview.restart");
+      if (getConnection) {
+        await vscode.commands.executeCommand(
+          "typescript.native-preview.restart",
+        );
+      }
       await client.restart();
+      configureDecorations();
     }),
   );
-  await vscode.commands.executeCommand("typescript.native-preview.restart");
   await client.start();
+  configureDecorations();
+  context.subscriptions.push(
+    vscode.workspace.onDidChangeConfiguration((event) => {
+      if (event.affectsConfiguration("gamingTs.decorations")) {
+        configureDecorations();
+      }
+    }),
+    { dispose: () => decorations?.dispose() },
+  );
 }

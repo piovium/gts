@@ -338,6 +338,9 @@ importers:
       '@gi-tcg/gts-content-mapper':
         specifier: workspace:*
         version: link:../../packages/content-mapper
+      '@gi-tcg/gts-language-client-code':
+        specifier: workspace:*
+        version: link:../../packages/language-client-code
       monaco-languageclient:
         specifier: ~10.7.0
         version: 10.7.0
@@ -404,6 +407,9 @@ importers:
       '@types/vscode':
         specifier: ^1.120.0
         version: 1.120.0
+      vscode-languageclient:
+        specifier: ~9.0.1
+        version: 9.0.1
 
   packages/language-server:
     dependencies:
@@ -517,6 +523,9 @@ importers:
       '@gi-tcg/gts-content-mapper':
         specifier: workspace:*
         version: link:../content-mapper
+      '@gi-tcg/gts-language-client-code':
+        specifier: workspace:*
+        version: link:../language-client-code
       '@gi-tcg/gts-language-server':
         specifier: workspace:*
         version: link:../language-server

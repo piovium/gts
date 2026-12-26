@@ -75,9 +75,6 @@ export function createTypeScriptQueries(
   }
 
   return {
-    async connect() {
-      await getSession();
-    },
     async dispose() {
       const current = session;
       session = undefined;

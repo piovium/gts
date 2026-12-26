@@ -7,7 +7,6 @@ import {
 } from "@volar/language-server/browser.js";
 import { createGtsService } from "./plugin.ts";
 import { createTypeScriptQueries } from "./typescript.ts";
-import { createSemanticTokenService } from "./semantic-tokens.ts";
 
 const connection = createConnection();
 const server = createServer(connection);
@@ -19,18 +18,13 @@ const queries = createTypeScriptQueries(connection, async (connection) => {
     return { api: connectAPI(info.pipe), ast };
   }
 });
-const semantic = createSemanticTokenService();
 
-connection.onInitialize((params) => {
-  const result = server.initialize(params, createSimpleProject([]), [
-    createGtsService(queries),
-  ]);
-  return semantic.defer(params, result);
-});
-connection.onInitialized(async () => {
-  server.initialized();
-  await semantic.register(connection, queries);
-});
+connection.onInitialize((params) =>
+  server.initialize(params, createSimpleProject([]), [
+    createGtsService(connection, queries),
+  ]),
+);
+connection.onInitialized(() => server.initialized());
 connection.onShutdown(async () => {
   server.shutdown();
   await queries.dispose();

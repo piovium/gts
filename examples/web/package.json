@@ -20,7 +20,8 @@
     "@codingame/monaco-vscode-files-service-override": "~25.1.2",
     "@codingame/monaco-vscode-bulk-edit-service-override": "~25.1.2",
     "@codingame/monaco-vscode-editor-api": "~25.1.2",
-    "@gi-tcg/gts-content-mapper": "workspace:*"
+    "@gi-tcg/gts-content-mapper": "workspace:*",
+    "@gi-tcg/gts-language-client-code": "workspace:*"
   },
   "peerDependencies": {
     "@gytx-ai-slops/ts-browser-content-mapper": "~0.1.2"

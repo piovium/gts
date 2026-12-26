@@ -9,10 +9,11 @@ For a configured project, install `@gi-tcg/gts-content-mapper`, list it in the
 top-level `contentMappers` array in `tsconfig.json` and include `.gts` files.
 The extension contributes a bundled mapper for inferred projects.
 
-The GamingTS language server uses Volar 3 to provide semantic highlighting,
+The GamingTS language server uses Volar 3 to provide attribute ranges,
 `~action` CodeLens and parser diagnostics. It requests an API connection to
 the existing TypeScript server for shortcut completions and attribute signatures.
-TypeScript provides type checking, hover, references, navigation and rename.
+TypeScript provides semantic highlighting, type checking, hover, references,
+navigation and rename.
 
 ## Formatting
 
@@ -36,5 +37,16 @@ set `prettier.documentSelectors`, include `"**/*.gts"` in your list.
 | `GamingTS: Restart Language Server` | Restarts both the TypeScript server and the GTS language server. |
 
 ## Extension Settings
+
+All three editor decorations are enabled by default. When ranges overlap,
+the first enabled decoration in this table takes priority.
+
+| Setting | Effect |
+| --- | --- |
+| `gamingTs.decorations.elementIcons` | Adds icons and colors to element names. |
+| `gamingTs.decorations.attributes` | Italicizes attribute names. |
+| `gamingTs.decorations.unquotedStringLiterals` | Colors unquoted string values such as `catalyst` in `tags hydro, catalyst;`. |
+
+Unquoted strings use the theme's `debugTokenExpression.string` color.
 
 GTS configuration is read from the `gamingTs` field in your project's `package.json`. See the [GamingTS documentation](https://gts.piovium.org) for available options.

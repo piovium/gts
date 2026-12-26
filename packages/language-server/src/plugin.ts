@@ -5,21 +5,17 @@ import {
 } from "@gi-tcg/gts-transpiler";
 import type {
   CompletionList,
+  Connection,
   Diagnostic,
   Position,
+  Range,
   SignatureHelp,
   LanguageServicePlugin,
-  SemanticToken,
-  SemanticTokensLegend,
+  TextDocumentIdentifier,
 } from "@volar/language-server";
 import type { TextDocument } from "vscode-languageserver-textdocument";
 import { URI } from "vscode-uri";
 import { isPublicCompletion } from "./completion.ts";
-
-const legend: SemanticTokensLegend = {
-  tokenTypes: ["method", "string"],
-  tokenModifiers: ["gtsAttribute"],
-};
 
 interface Analysis {
   decorations: ProjectionDecoration[];
@@ -64,7 +60,6 @@ function analyze(document: TextDocument): Analysis {
 }
 
 export interface TypeScriptQueries {
-  connect(): Promise<void>;
   completions(
     document: TextDocument,
     position: Position,
@@ -81,12 +76,12 @@ export interface TypeScriptQueries {
 }
 
 export function createGtsService(
+  connection: Connection,
   queries: TypeScriptQueries,
 ): LanguageServicePlugin {
   return {
     name: "gaming-ts",
     capabilities: {
-      semanticTokensProvider: { legend },
       codeLensProvider: {},
       diagnosticProvider: {
         interFileDependencies: false,
@@ -95,7 +90,7 @@ export function createGtsService(
       completionProvider: { triggerCharacters: [":"] },
       signatureHelpProvider: { triggerCharacters: [" "] },
     },
-    create() {
+    create(context) {
       const cache = new WeakMap<TextDocument, Analysis>();
       function get(document: TextDocument) {
         let entry = cache.get(document);
@@ -106,7 +101,36 @@ export function createGtsService(
         return entry;
       }
 
+      const request = connection.onRequest(
+        "gamingTs/attributeRanges",
+        ({ textDocument }: { textDocument: TextDocumentIdentifier }) => {
+          const attributes: Range[] = [];
+          const unquotedStringLiterals: Range[] = [];
+          const uri = URI.parse(textDocument.uri);
+          const script = context.language.scripts.get(uri);
+          if (!script) return { attributes, unquotedStringLiterals };
+          const document = context.documents.get(
+            script.id,
+            script.languageId,
+            script.snapshot,
+          );
+          for (const { kind, start, end } of get(document).decorations) {
+            if (kind === "directActionStub" || start >= end) continue;
+            const ranges =
+              kind === "gtsAttribute" ? attributes : unquotedStringLiterals;
+            ranges.push({
+              start: document.positionAt(start),
+              end: document.positionAt(end),
+            });
+          }
+          return { attributes, unquotedStringLiterals };
+        },
+      );
+
       return {
+        dispose() {
+          request.dispose();
+        },
         async provideDiagnostics(document) {
           const { diagnostics } = get(document);
           // The content mapper also reports parse errors for tsc and the TS LS.
@@ -147,35 +171,6 @@ export function createGtsService(
               },
               command: { title: "~action", command: "" },
             }));
-        },
-        provideDocumentSemanticTokens(document, range, legend) {
-          const tokens: SemanticToken[] = [];
-          const from = document.offsetAt(range.start);
-          const to = document.offsetAt(range.end);
-          const text = document.getText();
-          const method = legend.tokenTypes.indexOf("method");
-          const string = legend.tokenTypes.indexOf("string");
-          const modifier = legend.tokenModifiers.indexOf("gtsAttribute");
-          for (const { kind, start, end } of get(document).decorations) {
-            if (
-              kind === "directActionStub" ||
-              end <= from ||
-              start >= to ||
-              start >= end
-            )
-              continue;
-            const attr = kind === "gtsAttribute";
-            const quoted = text[start] === '"' || text[start] === "'";
-            const { line, character } = document.positionAt(start);
-            tokens.push([
-              line,
-              character,
-              end - start,
-              attr && !quoted ? method : string,
-              attr && modifier >= 0 ? 1 << modifier : 0,
-            ]);
-          }
-          return tokens;
         },
       };
     },

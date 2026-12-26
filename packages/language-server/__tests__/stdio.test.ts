@@ -20,9 +20,7 @@ import type {
   SignatureHelp,
   FullDocumentDiagnosticReport,
   InitializeResult,
-  RegistrationParams,
-  SemanticTokens,
-  SemanticTokensRegistrationOptions,
+  Range,
 } from "@volar/language-server";
 import { test, expect, onTestFinished } from "vitest";
 
@@ -214,14 +212,9 @@ test("TS auto-imports TS exports and GTS bindings into a GTS document", async ()
   await ts.shutdown();
 });
 
-test.for([
-  { withTs: false, dynamic: false },
-  { withTs: false, dynamic: true },
-  { withTs: true, dynamic: false },
-  { withTs: true, dynamic: true },
-])(
-  "independent Volar server (TS API: $withTs, dynamic tokens: $dynamic)",
-  async ({ withTs, dynamic }) => {
+test.for([false, true])(
+  "independent Volar server (TS API: %s)",
+  async (withTs) => {
     const dir = mkdtempSync(join(tmpdir(), "gts-lsp-"));
     if (withTs) installFixture(dir);
     const file = join(dir, "a.gts");
@@ -233,32 +226,13 @@ test.for([
     const rootUri = pathToFileURL(dir).href;
     let ts = withTs ? await startTs(dir, uri, text) : undefined;
     let connections = 0;
-    const events: string[] = [];
-    const registered =
-      Promise.withResolvers<SemanticTokensRegistrationOptions>();
-    client.onRequest(
-      "client/registerCapability",
-      ({ registrations }: RegistrationParams) => {
-        for (const registration of registrations) {
-          if (registration.method === "textDocument/semanticTokens") {
-            events.push("tokens");
-            registered.resolve(registration.registerOptions);
-          }
-        }
-        return null;
-      },
-    );
     client.onRequest("gamingTs/typescriptApiConnection", async () => {
-      if (!ts) {
-        events.push("no TS");
-        return null;
-      }
+      if (!ts) return null;
       connections++;
       const { pipe } = await ts.sendRequest<{ pipe: string }>(
         "custom/initializeAPISession",
         {},
       );
-      events.push("TS ready");
       return { pipe, packageJsonPath };
     });
     const { capabilities } = await client.sendRequest<InitializeResult>(
@@ -274,7 +248,7 @@ test.for([
             completion: {},
             codeLens: {},
             semanticTokens: {
-              dynamicRegistration: dynamic,
+              dynamicRegistration: true,
               requests: { full: true, range: true },
               tokenTypes: ["method", "variable", "string"],
               tokenModifiers: ["declaration"],
@@ -288,48 +262,35 @@ test.for([
     await client.sendNotification("textDocument/didOpen", {
       textDocument: { uri, text, languageId: "gaming-ts", version: 1 },
     });
-    if (dynamic) expect(capabilities.semanticTokensProvider).toBeUndefined();
-    const provider = dynamic
-      ? await registered.promise
-      : capabilities.semanticTokensProvider!;
-    expect(events).toEqual(
-      dynamic ? [withTs ? "TS ready" : "no TS", "tokens"] : [],
-    );
-    expect(provider).toMatchObject({ full: true, range: true });
-    const { legend } = provider;
-    const attr = 1 << legend.tokenModifiers.indexOf("gtsAttribute");
-    const range = {
-      start: { line: 3, character: 0 },
-      end: { line: 3, character: 13 },
-    };
-    const scoped = await client.sendRequest<SemanticTokens>(
-      "textDocument/semanticTokens/range",
-      { textDocument, range },
-    );
-    expect(scoped.data).toEqual([
-      3,
-      2,
-      4,
-      legend.tokenTypes.indexOf("method"),
-      attr,
-      0,
-      5,
-      5,
-      legend.tokenTypes.indexOf("string"),
-      0,
-    ]);
-    const full = await client.sendRequest<SemanticTokens>(
-      "textDocument/semanticTokens/full",
-      { textDocument },
-    );
-    expect(full.data.length).toBeGreaterThan(scoped.data.length);
-    expect(legend.tokenTypes).not.toContain("variable");
+    expect(capabilities.semanticTokensProvider).toBeUndefined();
+    const attributeRanges = () =>
+      client.sendRequest<{
+        attributes: Range[];
+        unquotedStringLiterals: Range[];
+      }>("gamingTs/attributeRanges", { textDocument });
+    const empty = { attributes: [], unquotedStringLiterals: [] };
+    const range = (line: number, start: number, end: number) => ({
+      start: { line, character: start },
+      end: { line, character: end },
+    });
+    expect(await attributeRanges()).toEqual({
+      attributes: [
+        range(1, 7, 16),
+        range(2, 2, 4),
+        range(3, 2, 6),
+        range(4, 2, 8),
+        range(5, 2, 8),
+        range(7, 7, 14),
+        range(7, 17, 21),
+      ],
+      unquotedStringLiterals: [range(3, 7, 12)],
+    });
     expect(capabilities.hoverProvider).toBeUndefined();
     expect(capabilities.completionProvider?.triggerCharacters).toContain(":");
     expect(capabilities.signatureHelpProvider?.triggerCharacters).toContain(
       " ",
     );
-    expect(connections).toBe(dynamic && withTs ? 1 : 0);
+    expect(connections).toBe(0);
     const lenses = await client.sendRequest<CodeLens[]>(
       "textDocument/codeLens",
       { textDocument },
@@ -413,6 +374,7 @@ test.for([
     }
     const error = await change("// 🎮\r\ndefine character { health");
     const start = { line: 1, character: 25 };
+    expect(await attributeRanges()).toEqual(empty);
     const local = await diagnostics();
     expect([...(error?.items ?? []), ...local.items]).toMatchObject([
       { source: "gts", range: { start, end: start } },
@@ -423,7 +385,19 @@ test.for([
     expect(
       await client.sendRequest("textDocument/codeLens", { textDocument }),
     ).toEqual([]);
+    expect(await attributeRanges()).toEqual({
+      attributes: [range(1, 7, 16), range(1, 19, 25)],
+      unquotedStringLiterals: [],
+    });
+    await change(
+      'define character { "🎮!" 12; tags hydro, "quoted", Ref, _name; };',
+    );
+    expect(await attributeRanges()).toEqual({
+      attributes: [range(0, 7, 16), range(0, 19, 24), range(0, 29, 33)],
+      unquotedStringLiterals: [range(0, 34, 39), range(0, 56, 61)],
+    });
     await client.sendNotification("textDocument/didClose", { textDocument });
+    expect(await attributeRanges()).toEqual(empty);
     await client.sendRequest("shutdown");
     await client.sendNotification("exit");
     await ts?.shutdown();

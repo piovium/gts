@@ -4,6 +4,10 @@ import {
   BrowserMessageWriter,
 } from "vscode-languageclient/browser.js";
 import * as vscode from "vscode";
+import {
+  registerDecorations,
+  type DecorationOptions,
+} from "@gi-tcg/gts-language-client-code/decoration";
 
 function createClient(
   worker: Worker,
@@ -31,6 +35,7 @@ function createClient(
 
 export async function startClient(
   status: HTMLElement,
+  options?: DecorationOptions,
 ): Promise<() => Promise<void>> {
   const tsWorker = new Worker(
     new URL("./ls-workers/ts.worker.ts", import.meta.url),
@@ -66,9 +71,11 @@ export async function startClient(
   });
 
   let disposed = false;
+  let decorations: vscode.Disposable[] = [];
   async function stop() {
     if (disposed) return;
     disposed = true;
+    for (const decoration of decorations) decoration.dispose();
     await Promise.allSettled([gtsClient.dispose(), tsClient.dispose()]);
     gtsWorker.terminate();
     tsWorker.terminate();
@@ -90,6 +97,7 @@ export async function startClient(
     );
     await gtsClient.start();
     if (!disposed) {
+      decorations = registerDecorations(vscode, gtsClient, options);
       status.textContent = "TypeScript 7.1 · WASM + GamingTS";
     }
   } catch (error) {

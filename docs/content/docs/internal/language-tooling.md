@@ -17,8 +17,8 @@ The mapper resolves the provider and runtime from the nearest `package.json` and
 
 | Process | Language IDs | Responsibility |
 | --- | --- | --- |
-| `tsc --lsp --stdio` | TypeScript, JavaScript and `gaming-ts` | Project state, type diagnostics, hover, references, rename, navigation and standard completions |
-| `gts-language-server --stdio` | `gaming-ts` | Volar 3 semantic tokens, CodeLens, parser diagnostics, shortcut completions and attribute signature help |
+| `tsc --lsp --stdio` | TypeScript, JavaScript and `gaming-ts` | Semantic tokens, project state, type diagnostics, hover, references, rename, navigation and standard completions |
+| `gts-language-server --stdio` | `gaming-ts` | Attribute ranges, CodeLens, parser diagnostics, shortcut completions and attribute signature help |
 
 Each client sends its own document synchronization notifications. Both servers see the same unsaved GTS text. Only the TypeScript server handles TypeScript documents.
 
@@ -39,10 +39,28 @@ VS Code uses Native Preview’s `initializeAPIConnection()` and contributes a bu
 
 ## DSL features
 
-- The Volar plugin caches a projection per immutable source document. It emits the `gtsAttribute` modifier for attribute names, classifies identifiers used as string literals and puts a `~action` CodeLens at the first implicit action.
+- The Volar plugin caches a projection per immutable source document. It puts a `~action` CodeLens at the first implicit action.
 - A standalone DSL server reports parse errors. With a TypeScript connection it checks whether the mapper has already reported the same error.
 - Typing `:` asks the TS project for completions at the generated member access. A space after an attribute requests the resolved signature at its generated opening parenthesis.
-- If the editor cannot supply an SDK, it can return `null`. Syntax-based features remain available. Clients with one semantic token provider per document can prioritize the GamingTS provider for `.gts`.
+- If the editor cannot supply an SDK, it can return `null`. Syntax-based features remain available.
+
+### Editor decorations
+
+Send `gamingTs/attributeRanges` to the DSL server with `{ textDocument: { uri } }` after opening the document. The result is `{ attributes: Range[], unquotedStringLiterals: Range[] }`. Both arrays use LSP ranges in the original text. The first includes quoted attribute names. The second covers identifiers that the transpiler converts to string literals. Both arrays are empty for a closed document or a parse failure. Discard results if the document has changed since the request.
+
+VS Code and Monaco use the same helper after the DSL client starts. All options default to `true`. Element icons take precedence over attribute names, which take precedence over unquoted strings. For example, in `tags hydro, catalyst;`, `hydro` gets an icon and `catalyst` gets the string color. Disabling element icons gives both values the string color. Disabling both `attributes` and `unquotedStringLiterals` skips the request. Element icons use local text and also work without a client.
+
+```ts
+import { registerDecorations } from "@gi-tcg/gts-language-client-code/decoration";
+
+const subscriptions = registerDecorations(vscode, gts, {
+  attributes: true,
+  elementIcons: true,
+  unquotedStringLiterals: true,
+});
+// When the editor shuts down
+for (const subscription of subscriptions) subscription.dispose();
+```
 
 ## TypeScript projection
 
@@ -71,4 +89,4 @@ The `gtsToTypingsWalker` visitor generates type information by maintaining stack
 
 `projection.ts` produces `{ text, segments, decorations }`. Segments separate exact copies from synthesized replacements. Each segment specifies which features can map through it. For example, a space can map to a call’s opening parenthesis for signature help. A bare shortcut creates a zero-width completion position after the generated dot. Diagnostic spans target the original attribute or statement without redirecting navigation.
 
-The content mapper serializes segments for TypeScript. Volar uses the original ranges in `decorations` directly for tokens and lenses.
+The content mapper serializes segments for TypeScript. Volar uses the original ranges in `decorations` for attribute names, unquoted strings, signature help and lenses.

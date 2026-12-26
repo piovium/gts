@@ -35,6 +35,7 @@
   },
   "devDependencies": {
     "@gi-tcg/gts-content-mapper": "workspace:*",
+    "@gi-tcg/gts-language-client-code": "workspace:*",
     "typescript": "catalog:",
     "@gi-tcg/gts-language-server": "workspace:*",
     "@types/node": "^24.10.4",
@@ -91,21 +92,25 @@
         "title": "GamingTS: Restart Language Server"
       }
     ],
-    "semanticTokenModifiers": [
-      {
-        "id": "gtsAttribute",
-        "description": "Attribute name for GamingTS"
-      }
-    ],
-    "semanticTokenScopes": [
-      {
-        "language": "gaming-ts",
-        "scopes": {
-          "*.gtsAttribute": [
-            "emphasis"
-          ]
+    "configuration": {
+      "title": "GamingTS",
+      "properties": {
+        "gamingTs.decorations.attributes": {
+          "type": "boolean",
+          "default": true,
+          "description": "Italicize GamingTS attribute names."
+        },
+        "gamingTs.decorations.unquotedStringLiterals": {
+          "type": "boolean",
+          "default": true,
+          "description": "Color unquoted GamingTS attribute values that represent string literals."
+        },
+        "gamingTs.decorations.elementIcons": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show icons and colors for elemental names in GamingTS."
         }
       }
-    ]
+    }
   }
 }
