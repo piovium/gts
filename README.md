@@ -1,54 +1,19 @@
 # GamingTS
 
-![Gaming](https://static.wikia.nocookie.net/gensin-impact/images/4/48/Icon_Emoji_Paimon%27s_Paintings_30_Gaming_4.png/revision/latest?cb=20240207044116)
+GamingTS extends TypeScript with declarative `define` statements in `.gts` modules. A provider supplies the available attributes, their types and their behavior.
 
-A TypeScript extension for writing Genius Invokation TCG cards.
+- [User guide](https://gts.piovium.org/docs/user-guide) · Project setup and syntax
+- [Runtime guide](https://gts.piovium.org/docs/runtime-guide) · Provider and ViewModel development
+- [Internal notes](https://gts.piovium.org/docs/internal) · Repository architecture
 
-## A Quick Glance
+## Development
 
-```ts
-/**
- * @id 1201
- * @name 芭芭拉
- * @description
- * 无论何时都能治愈人心。
- */
-define character {
-  id 1201 as Barbara;
-  since "v3.3.0";
-  tags hydro, catalyst, mondstadt;
-  health 10;
-  energy 3;
-  skills WhisperOfWater;
-}
+Use Node.js 26 or later and the pnpm version pinned in `package.json`.
 
-/**
- * @id 12012
- * @name 演唱，开始♪
- * @description
- * 造成1点水元素伤害，召唤歌声之环。
- */
-define skill {
-  id 12011 as WhisperOfWater;
-  cost DiceType.Hydro, 3;
-  :damage(DamageType.Hydro, 1);
-  :summon(MelodyLoop);
-}
-
-/**
- * @id 112011
- * @name 歌声之环
- * @description
- * 结束阶段：治疗所有我方角色1点，然后对我方出战角色附着水元素。
- * 可用次数：2
- */
-define summon {
-  id 112011 as MelodyLoop;
-  on endPhase {
-    usage 2;
-    hint DamageType.Heal, 1;
-    :heal(1, $.my.character);
-    :apply(DamageType.Hydro, $.my.active);
-  }
-}
+```sh
+pnpm install
+pnpm build
+pnpm test
 ```
+
+The [local example](examples/local) consumes the [example provider](examples/provider). The [web example](examples/web) runs the editor integration in browser workers. See [docs](docs) to preview the documentation.

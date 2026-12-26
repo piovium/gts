@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 236" role="img" aria-labelledby="title">
+  <title id="title">Mapping an attribute to a virtual call</title>
+  <style>
+    text { font: 16px system-ui, sans-serif; text-anchor: middle; fill: #172b4d }
+    .label { font-weight: 650 }
+    .note { font-size: 15px; fill: #415573 }
+    .panel { fill: white; stroke: #b7c8de }
+    .blue { fill: #dfedff; stroke: #82afe9 }
+    .teal { fill: #d3f5ec; stroke: #65bdaa }
+    .flow { fill: none; stroke: #546d90; stroke-width: 1.6; marker-end: url(#arrow) }
+  </style>
+  <defs>
+    <marker id="arrow" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto">
+      <path d="M0 0 7 3.5 0 7Z" fill="#546d90"/>
+    </marker>
+  </defs>
+  <rect width="640" height="236" rx="14" fill="#f5f8fc"/>
+  <text class="label" x="70" y="60">Source</text>
+  <text class="label" x="70" y="190">Virtual TS</text>
+  <rect class="blue" x="137" y="30" width="134" height="48" rx="8"/>
+  <rect class="teal" x="283" y="30" width="112" height="48" rx="8"/>
+  <rect class="blue" x="407" y="30" width="148" height="48" rx="8"/>
+  <text x="204" y="60">width</text>
+  <text x="339" y="60">space</text>
+  <text x="481" y="60">MaxWidth</text>
+  <text class="note" x="584" y="60">;</text>
+
+  <path class="flow" d="M204 78V101M204 129V158"/>
+  <path class="flow" d="M339 78V101M339 129V158"/>
+  <path class="flow" d="M481 78V101M481 129V158"/>
+  <text class="note" x="204" y="121">Verbatim</text>
+  <text class="note" x="339" y="121">Signature help</text>
+  <text class="note" x="481" y="121">Verbatim</text>
+
+  <rect class="blue" x="137" y="160" width="134" height="48" rx="8"/>
+  <rect class="teal" x="283" y="160" width="112" height="48" rx="8"/>
+  <rect class="blue" x="407" y="160" width="148" height="48" rx="8"/>
+  <text x="204" y="190">width</text>
+  <text x="339" y="190">(</text>
+  <text x="481" y="190">MaxWidth</text>
+  <text class="note" x="584" y="190">);</text>
+</svg>

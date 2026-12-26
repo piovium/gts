@@ -1,0 +1,102 @@
+---
+title: 语法参考
+description: define 语句、位置参数、属性块、绑定和快捷函数。
+---
+
+## 语法速查
+
+以下记法中，方括号表示可选，花括号表示重复，双引号内是源码中的符号或关键字。
+
+```text
+定义     = "define" 属性
+属性     = 名称 [参数列表] [属性块] [绑定] ";"
+         | 名称 参数列表 "," 属性块 [绑定] ";"
+名称     = 标识符 | 字符串字面量
+参数列表 = 参数 { "," 参数 }
+参数     = 位置表达式 | 快捷函数
+属性块   = "{" { 属性 } [直接函数体] "}"
+绑定     = "as" [ "public" | "private" ] 标识符
+快捷函数 = ":" [ "<" 返回类型 ">" ] ( "(" 表达式 ")" | "{" 语句列表 "}" )
+上下文成员 = ":" 标识符
+```
+
+`define` 只能出现在模块顶层，后面必须在同一行写根属性名。属性可以没有参数，也可以同时带参数和子属性。分号遵循自动插入规则。参数列表仅在后接属性块时允许尾逗号。
+
+```gts
+define group "output", {
+  enabled;
+  "type" text;
+  "line-width" 80;
+}
+```
+
+名称含连字符或与关键字重名时，用引号包起来。以 `~` 开头的名称保留给 GTS 内部使用。
+
+## 位置参数
+
+位置参数用逗号分隔。可以直接写字面量、标识符、成员访问、函数调用和可选链。对象字面量要加圆括号，否则花括号会开始一个属性块。运算、条件表达式和类型断言也应放在圆括号里。
+
+| 写法 | 传入的值 |
+| --- | --- |
+| `format compact;` | 字符串 `"compact"` |
+| `keys _id, userName;` | 两个字符串 `"_id"` 和 `"userName"` |
+| `width MaxWidth;` | 变量 `MaxWidth` 的值 |
+| `width settings.width;` | 对象的属性值 |
+| `width (base + 2);` | 表达式的计算结果 |
+| `options ({ wrap: true });` | 一个对象 |
+
+当整个参数是以 `a` 到 `z` 或 `_` 开头的标识符时，GTS 会把它转成字符串。只加圆括号也一样，`width (base);` 传入的是 `"base"`。要引用小写变量，可以先给它起一个大写开头的别名。
+
+函数调用内部的参数遵循 TypeScript 规则。例如，`width round(base);` 中的 `base` 是变量。
+
+## 绑定
+
+在支持绑定的属性末尾写 `as`，把 Provider 给出的值绑定为模块级常量。有子属性时，`as` 写在右花括号之后。
+
+```gts
+define group "output" {
+  item "summary" { width 80; } as Summary;
+  item "details" as private Details;
+}
+```
+
+`as Summary` 与 `as public Summary` 都会导出 `Summary`。`as private Details` 只在本模块内可见。绑定不支持 `protected`。
+
+## 快捷函数
+
+快捷函数作为位置参数传入，接收一个隐式的上下文参数。函数内可以用 `:name` 读属性，用 `:name(…)` 调用方法。
+
+```gts
+define item "summary" {
+  visible :(:count > 0);
+  label :<string>{
+    const count = :count;
+    return String(count);
+  };
+}
+```
+
+表达式形式 `:(…)` 返回表达式的值。语句块形式 `:{…}` 需要显式 `return` 才能返回值。两种形式都能在冒号后标注返回类型，如 `:<boolean>(:count > 0)`。
+
+### 直接函数体
+
+如果 Provider 支持隐式的 `~action` 属性，可以把它的回调函数体直接写在属性块末尾。
+
+```gts
+define item "summary" {
+  format compact;
+  if (:count > 0) {
+    :write(:count);
+  }
+}
+```
+
+从 `if` 开始直到当前属性块结束，所有语句都属于同一个回调。请把所有子属性写在回调之前。
+
+解析器在寻找下一个属性名时，如果遇到 `:`、保留字或 `as`、`async`、`from`、`get`、`of`、`set`、`type`、`define`，就会开始读取函数体。普通标识符会被当作属性名。要声明与关键字同名的子属性，请写成 `"type" text;`。
+
+## 与 TypeScript 混写
+
+`.gts` 是 ES 模块，支持 `import`、`export` 和可擦除的类型语法。仅用于类型的导入和导出请写成 `import type` 和 `export type`。类型断言用 `value as T`，在位置参数中写成 `(value as T)`，以免与绑定混淆。
+
+避免使用需要生成额外 JavaScript 的语法，例如 `enum`、含运行时代码的 `namespace`、构造函数参数属性、`import =` 和 `export =`。转译器也不支持装饰器和 `accessor` 字段。

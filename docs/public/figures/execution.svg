@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 244" role="img" aria-labelledby="title">
+  <title id="title">Order of evaluation for two definitions</title>
+  <style>
+    text { font: 16px system-ui, sans-serif; text-anchor: middle; fill: #172b4d }
+    .label { font-weight: 650 }
+    .note { font-size: 15px; fill: #415573 }
+    .panel { fill: white; stroke: #b7c8de }
+    .blue { fill: #dfedff; stroke: #82afe9 }
+    .teal { fill: #d3f5ec; stroke: #65bdaa }
+    .flow { fill: none; stroke: #546d90; stroke-width: 1.6; marker-end: url(#arrow) }
+  </style>
+  <defs>
+    <marker id="arrow" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto">
+      <path d="M0 0 7 3.5 0 7Z" fill="#546d90"/>
+    </marker>
+  </defs>
+  <rect width="640" height="244" rx="14" fill="#f5f8fc"/>
+  <text class="label" x="90" y="58">Source order</text>
+  <rect class="panel" x="175" y="28" width="118" height="48" rx="8"/>
+  <rect class="panel" x="329" y="28" width="137" height="48" rx="8"/>
+  <rect class="panel" x="502" y="28" width="118" height="48" rx="8"/>
+  <text x="234" y="58">Definition A</text>
+  <text x="398" y="58">Statement</text>
+  <text x="561" y="58">Definition B</text>
+  <path class="flow" d="M293 52H326"/>
+  <path class="flow" d="M466 52H499"/>
+
+  <path d="M20 99H620" stroke="#cfdaea"/>
+  <text class="note" x="129" y="134">Binding initialization</text>
+  <text class="note" x="443" y="134">Module body</text>
+  <rect class="blue" x="20" y="156" width="94" height="52" rx="8"/>
+  <rect class="blue" x="143" y="156" width="94" height="52" rx="8"/>
+  <rect class="teal" x="266" y="156" width="94" height="52" rx="8"/>
+  <rect class="panel" x="389" y="156" width="108" height="52" rx="8"/>
+  <rect class="teal" x="526" y="156" width="94" height="52" rx="8"/>
+  <text x="67" y="188">Bind A</text>
+  <text x="190" y="188">Bind B</text>
+  <text x="313" y="188">Action A</text>
+  <text x="443" y="188">Statement</text>
+  <text x="573" y="188">Action B</text>
+  <path class="flow" d="M114 182H140"/>
+  <path class="flow" d="M237 182H263"/>
+  <path class="flow" d="M360 182H386"/>
+  <path class="flow" d="M497 182H523"/>
+</svg>

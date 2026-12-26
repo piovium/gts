@@ -9,6 +9,22 @@ export const source = loader({
   plugins: [lucideIconsPlugin()],
 });
 
+// Resolve existing links in both the HTML and Markdown versions of the guides.
+const movedPages = new Map([
+  ["gts-syntax", "user-guide/gts-syntax"],
+  ["internal/gts-syntax", "user-guide/gts-syntax"],
+  ["internal/configuration", "user-guide/getting-started"],
+  ["internal/build-plugins", "user-guide/getting-started"],
+  ["internal/architecture", "internal"],
+  ["transpiler", "internal/transpiler"],
+  ["language-tooling", "internal/language-tooling"],
+]);
+
+export function getDocsPage(slugs: string[]) {
+  const target = movedPages.get(slugs.join("/"));
+  return source.getPage(target ? target.split("/") : slugs);
+}
+
 export function markdownPathToSlugs(segs: string[]) {
   if (segs.length === 0) return [];
 
