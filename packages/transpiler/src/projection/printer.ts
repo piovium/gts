@@ -16,15 +16,25 @@ import {
   type SourceRange,
   type PrinterContext,
 } from "espolar";
-import type { MappingKind } from "./types.ts";
+import type { ProjectionDecoration, ProjectionSegment } from "./types.ts";
 import type {
   TypingTranspileState,
   GTSAttributeNameHintStatement,
 } from "./walker.ts";
 
 export interface MappingData {
-  priority: "main" | "fallback";
-  kind: MappingKind;
+  /** Language service purpose of the projected segment. */
+  usage: ProjectionSegment["usage"];
+  /** Also expose this source range to the editor, independently of segment usage. */
+  decoration?: ProjectionDecoration["kind"];
+
+  // Printer-only flags, consumed before the projection is returned.
+  /** Sort a recovery mapping after points and tokens at the same generated offset. */
+  isRecoveryFallback?: boolean;
+  /** Discard espolar's automatic mapping before resolving overlaps. */
+  skipMapping?: boolean;
+  /** Both halves of a merged span already matched the source. */
+  verifiedVerbatim?: boolean;
 }
 
 function nextLine(source: string, offset: number): number | undefined {
@@ -68,30 +78,27 @@ function afterImport(source: string, range: SourceRange, node: Node): number {
 
 function appendPoint(
   context: PrinterContext<MappingData>,
-  kind: "completion" | "autoImport" | "diagnostic",
+  usage: "completion" | "autoImport" | "diagnostic",
   sourceStart: number,
   sourceEnd = sourceStart,
 ) {
   context.appendMapping({
     sourceStart,
     sourceEnd,
-    data: {
-      priority: "main",
-      kind,
-    },
+    data: { usage },
   });
 }
 
 function mapNextCharacter(
   context: PrinterContext<MappingData>,
   start: number,
-  kind: "source" | "diagnostic",
+  usage: "source" | "diagnostic",
 ) {
   context.appendMapping({
     sourceStart: start,
     sourceEnd: start + 1,
     generatedEnd: context.generatedOffset + 1,
-    data: { priority: "fallback", kind },
+    data: { usage, isRecoveryFallback: true },
   });
 }
 
@@ -101,7 +108,7 @@ export function matchesSource(
   mapping: Readonly<Mapping<MappingData>>,
 ): boolean {
   return (
-    mapping.data.kind === "verbatim" ||
+    mapping.data.verifiedVerbatim ||
     source.slice(mapping.sourceStart, mapping.sourceEnd) ===
       code.slice(mapping.generatedStart, mapping.generatedEnd)
   );
@@ -115,31 +122,31 @@ export function getPrintOptions(
   return {
     source,
     mappingMode: "disjoint",
-    // At equal starts, keep points and real tokens ahead of recovery fallbacks.
     sortMapping: (left, right) =>
-      Number(left.data.priority === "fallback") -
-      Number(right.data.priority === "fallback"),
-    filterMapping: (mapping) => mapping.data.kind !== "unmapped",
+      Number(left.data.isRecoveryFallback ?? false) -
+      Number(right.data.isRecoveryFallback ?? false),
+    filterMapping: (mapping) => !mapping.data.skipMapping,
     combineMapping(left, right) {
-      const leftKind = left.data.kind;
-      const rightKind = right.data.kind;
+      // Decorations must keep their own source boundaries even when the
+      // adjacent text has the same mapping usage.
+      if (left.data.decoration || right.data.decoration) return DO_NOT_COMBINE;
       // Deduplicate nested diagnostic points without absorbing a whole atom.
       if (
-        leftKind === "diagnostic" &&
-        rightKind === "diagnostic" &&
+        left.data.usage === "diagnostic" &&
+        right.data.usage === "diagnostic" &&
         left.generatedStart === right.generatedEnd
       ) {
-        return { priority: "main", kind: "diagnostic" };
+        return { usage: "diagnostic" };
       }
-      // Equal-length replacements (e.g. a synthetic '(') must stay separate.
+      // Equal-length replacements must stay separate.
       // Mark merged copies so we don't recheck a growing prefix on each write.
       if (
-        (leftKind === "source" || leftKind === "verbatim") &&
-        rightKind === "source" &&
+        left.data.usage === "source" &&
+        right.data.usage === "source" &&
         matchesSource(source, this.code, left) &&
         matchesSource(source, this.code, right)
       ) {
-        return { priority: "main", kind: "verbatim" };
+        return { usage: "source", verifiedVerbatim: true };
       }
       return DO_NOT_COMBINE;
     },
@@ -162,12 +169,13 @@ export function getPrintOptions(
     // espolar adds a fallback when a node has no non-empty mapped writes.
     // A Program would cover all imports, and a dummy already maps its cursor.
     getMappingData: (node) => {
-      const kind =
+      if (
         node?.type === "Program" ||
         (node?.type === "Identifier" && (node as Identifier).isDummy)
-          ? "unmapped"
-          : "source";
-      return { priority: "main", kind };
+      ) {
+        return { usage: "source", skipMapping: true };
+      }
+      return { usage: "source" };
     },
     beforeWriteNode: ({ node, context, range, isUntouched }) => {
       const fragment = state.fragments.get(node as Node);
@@ -180,7 +188,7 @@ export function getPrintOptions(
             sourceEnd: diagnostic.range[1],
             generatedStart: start,
             generatedEnd: start + diagnostic.length,
-            data: { priority: "main", kind: "diagnostic" },
+            data: { usage: "diagnostic" },
           });
         }
         context.write(fragment.text);
@@ -199,7 +207,7 @@ export function getPrintOptions(
           sourceStart: 0,
           sourceEnd: 1,
           generatedStart,
-          data: { priority: "main", kind: "diagnostic" },
+          data: { usage: "diagnostic" },
         });
       }
       if (node === state.lastImportDeclaration) {
@@ -233,7 +241,7 @@ export function getPrintOptions(
             sourceStart: receiver.range[0],
             sourceEnd: receiver.range[1],
             generatedEnd: context.generatedOffset + receiver.length,
-            data: { priority: "main", kind: "diagnostic" },
+            data: { usage: "diagnostic" },
           });
         }
         if (identifier.range && state.bindingNames.has(identifier)) {
@@ -247,7 +255,7 @@ export function getPrintOptions(
             sourceStart: end,
             sourceEnd: end,
             generatedStart: start,
-            data: { priority: "main", kind: "diagnostic" },
+            data: { usage: "diagnostic" },
           });
         } else if (identifier.isDummy && identifier.range) {
           const [start, end] = identifier.range;
@@ -279,7 +287,7 @@ export function getPrintOptions(
             identifier.name,
             identifier.range[0],
             identifier.range[1],
-            { priority: "main", kind: "gtsAttribute" },
+            { usage: "source", decoration: "gtsAttribute" },
           );
         } else {
           defaultPrinters.Identifier(node, context);
@@ -293,8 +301,8 @@ export function getPrintOptions(
           const text = JSON.stringify(node.value);
           context.write('"');
           context.writeMapped(text.slice(1, -1), node.range[0], node.range[1], {
-            priority: "main",
-            kind: "literalFromId",
+            usage: "source",
+            decoration: "literalFromId",
           });
           context.write('"');
         } else if (state.attributeNameNodes.has(node) && node.range) {
@@ -302,7 +310,7 @@ export function getPrintOptions(
             node.raw ?? JSON.stringify((node as EspolarAST.Literal).value),
             node.range[0],
             node.range[1],
-            { priority: "main", kind: "gtsAttribute" },
+            { usage: "source", decoration: "gtsAttribute" },
           );
         } else if (
           (directActionStubRange = state.directActionStubRange.get(node))
@@ -314,7 +322,10 @@ export function getPrintOptions(
             node.raw ?? JSON.stringify((node as EspolarAST.Literal).value),
             directActionStubRange.start,
             directActionStubRange.start + 1,
-            { priority: "main", kind: "directActionStub" },
+            {
+              usage: "diagnostic",
+              decoration: "directActionStub",
+            },
           );
         } else {
           defaultPrinters.Literal(node, context);
@@ -343,7 +354,6 @@ export function getPrintOptions(
         }
       },
     },
-    // Enable triggering signature completion
     experimentalGetLeftParenSourceRange: (node) => {
       const callLike = node as SimpleCallExpression | NewExpression;
       if (callLike.lParenRange) {
@@ -354,7 +364,12 @@ export function getPrintOptions(
       }
       const range = state.namedAttributeCalleeLParenRange.get(callLike.callee);
       if (range) {
-        return { start: range.start, end: Math.min(range.end, source.length) };
+        // The character after an attribute name can itself be '(' as in cost(1).
+        return {
+          start: range.start,
+          end: Math.min(range.end, source.length),
+          data: { usage: "signature" },
+        };
       }
     },
   };

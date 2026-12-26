@@ -49,7 +49,9 @@ pnpm --filter web test:browser
 
 ## 投影与映射
 
-[projectGts](../../packages/transpiler/src/index.ts)通过宽松解析、[类型生成与打印](../../packages/transpiler/src/projection/index.ts)生成一份投影。它包含 TS 文本、位置区间和 DSL 装饰信息。打印时保留改写节点两端的诊断位置，核对文本后才合并连续的逐字复制区间。TS 反查时优先选取同一起点的第一条映射，因此 [mapper](../../packages/content-mapper/src/connection.ts) 会去掉遮住真实字符的零宽诊断位置。[投影测试](../../packages/transpiler/__tests__/projection.test.ts)覆盖空属性块、缺失参数、错误恢复和嵌套表达式的边界。
+[projectGts](../../packages/transpiler/src/index.ts)通过宽松解析、[类型生成与打印](../../packages/transpiler/src/projection/index.ts)生成一份投影。它包含 TS 文本、位置区间和 DSL 装饰信息。打印时分别记录映射用途 `usage` 和可选的 `decoration`，保留改写节点两端的诊断位置。只有逐字相同且不带装饰的连续源码区间才能合并。
+
+[mapper](../../packages/content-mapper/src/connection.ts) 调用投影包的 [toTypeScriptMappings](../../packages/transpiler/src/projection/typescript.ts) 生成 TS 映射。TS 反查时优先选取同一起点的第一条映射，因此该函数会去掉遮住真实字符的零宽诊断位置。[投影测试](../../packages/transpiler/__tests__/projection.test.ts)覆盖空属性块、缺失参数、错误恢复和嵌套表达式的边界。
 
 ### 为什么不能只转换数组格式
 
@@ -68,8 +70,8 @@ pnpm --filter web test:browser
 | `Barbara: __gts_binding_type_0` | 名字逐字映射，保证跨文件 rename 能写回。合成的类型标注映到名字末尾，仅用于诊断 |
 | 必填属性 | 把 `exitVM` 的必填检查参数映到 `errorRange`，用 Atom 且 features 为 0 |
 | 接收者错误、隐式 action | 将合成接收者单独映到属性名或 action，真实名称保留独立映射，避免对 `obj` 和 `obj.` 生成相互重叠的长区间 |
-| 在 action 中输入 `:` 后留有空白 | 投影将冒号后到下一非空白字符前的所有光标位置映到 `__gts_fnArg.` 末尾。mapper 为每个位置传递仅启用 Completion 的零长 Verbatim，确保空格中间和末尾都能查询成员 |
-| 自动导入的补全位置 | TS 先检查光标能否精确映回原文。`health MaxHealth` 的词尾紧接生成的右括号，落在逐字区间之外。mapper 在这类区间末尾补一个仅启用 Completion 的零宽 Verbatim |
+| 在 action 中输入 `:` 后留有空白 | 投影将冒号后到下一非空白字符前的所有光标位置映到 `__gts_fnArg.` 末尾。`toTypeScriptMappings` 为每个位置生成仅启用 Completion 的零长 Verbatim，确保空格中间和末尾都能查询成员 |
+| 自动导入的补全位置 | TS 先检查光标能否精确映回原文。`health MaxHealth` 的词尾紧接生成的右括号，落在逐字区间之外。`toTypeScriptMappings` 在这类区间末尾补一个仅启用 Completion 的零宽 Verbatim |
 | 自动导入的写入位置 | TS 7.1 在导入之间插入 `0;` 后仍会按模块名判断顺序。投影按 runtime、VM、runtime 的顺序生成导入，使 TS 将新导入追加到最后。仅在最后一条顶层导入后的换行处保留零宽 Verbatim，启用 CodeActions。有用户导入时保留行尾注释，否则映回文件头注释之后 |
 
 `features: 0` 仍会有诊断。空白生成区域中的错误也可能暴露给用户。优先修正生成逻辑和位置，已知可忽略的错误才使用范围和错误码限定的 `diagnosticDirectives`。禁用 TS Formatting，继续用 Prettier。特性选择和结果过滤分开处理。

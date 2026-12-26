@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { test, expect } from "vitest";
-import { projectGts } from "../src/index.ts";
+import { projectGts, toTypeScriptMappings } from "../src/index.ts";
 
 const example = readFileSync(
   new URL("../../../examples/local/test.gts", import.meta.url),
@@ -256,6 +256,74 @@ test("keeps binding names, signature help and arguments independent", () => {
   expect(
     decorations.map(({ start, end }) => source.slice(start, end)),
   ).toContain("health");
+});
+
+test("distinguishes an attribute's generated '(' from a call's original '('", () => {
+  const content = "define support { cost(1); :drawCards(1); };";
+  const { text, segments } = projectGts(content, "a.gts", {
+    typeCheckingOnly: false,
+  });
+  const parens = segments
+    .filter(
+      (s) =>
+        s.virtualStart < s.virtualEnd &&
+        content[s.originalStart] === "(" &&
+        text[s.virtualStart] === "(",
+    )
+    .map((s) => [s.originalStart, s.usage]);
+  expect(parens).toEqual([
+    [content.indexOf("("), "signature"],
+    [content.lastIndexOf("("), "source"],
+  ]);
+});
+
+test("decorations preserve the mapping of the underlying token", () => {
+  const content = "define support { tags hydro; :drawCards(1); };";
+  const { text, segments, decorations } = projectGts(content, "a.gts", {
+    typeCheckingOnly: false,
+  });
+  expect(
+    decorations.map(({ kind, start, end }) => [
+      kind,
+      content.slice(start, end),
+    ]),
+  ).toEqual([
+    ["gtsAttribute", "support"],
+    ["gtsAttribute", "tags"],
+    ["literalFromId", "hydro"],
+    ["directActionStub", ":"],
+  ]);
+  for (const { start, end, kind } of decorations) {
+    const stub = kind === "directActionStub";
+    const generated = stub ? "0" : content.slice(start, end);
+    const segment = segments.find(
+      (s) =>
+        s.originalStart === start &&
+        s.originalEnd === end &&
+        text.slice(s.virtualStart, s.virtualEnd) === generated,
+    );
+    expect(segment).toMatchObject(
+      stub
+        ? { usage: "diagnostic", kind: "atom" }
+        : { usage: "source", kind: "verbatim" },
+    );
+  }
+});
+
+test("only the TypeScript span map expands whitespace into completion points", () => {
+  const prefix = "define support { :";
+  const projection = projectGts(prefix + " \t ; };", "a.gts", {
+    typeCheckingOnly: false,
+  });
+  const cursors = projection.segments.filter((s) => s.usage === "completion");
+  expect(cursors).toHaveLength(1);
+  const { virtualStart } = cursors[0];
+  const points = toTypeScriptMappings(projection).filter(
+    ([start, , , , , features]) => start === virtualStart && features === 4,
+  );
+  expect(points).toEqual(
+    [0, 1, 2, 3].map((i) => [virtualStart, 0, prefix.length + i, 0, 0, 4]),
+  );
 });
 
 test("repeated receivers and implicit actions have local diagnostic spans", () => {

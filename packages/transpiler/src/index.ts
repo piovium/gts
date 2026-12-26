@@ -7,6 +7,10 @@ import {
 import { transform, type TranspileResult } from "./transform/index.ts";
 import { transformProjection } from "./projection/index.ts";
 import type { Projection, ProjectionOptions } from "./projection/types.ts";
+export {
+  toTypeScriptMappings,
+  type TypeScriptMapping,
+} from "./projection/typescript.ts";
 export type {
   Projection,
   ProjectionDecoration,

@@ -23,33 +23,18 @@ function toProjection(
   const segments: ProjectionSegment[] = [];
   const decorations: ProjectionDecoration[] = [];
   for (const m of mappings) {
-    const kind = m.data.kind;
-    const start = m.sourceStart;
-    const end = m.sourceEnd;
-    if (
-      kind === "gtsAttribute" ||
-      kind === "literalFromId" ||
-      kind === "directActionStub"
-    ) {
-      decorations.push({ start, end, kind: kind });
+    const { sourceStart: start, sourceEnd: end, data } = m;
+    if (data.decoration) {
+      decorations.push({ start, end, kind: data.decoration });
     }
-    const diagnostic = kind === "diagnostic" || kind === "directActionStub";
-    const exact = !diagnostic && matchesSource(source, code, m);
-    let usage: ProjectionSegment["usage"] = "source";
-    if (kind === "completion" || kind === "autoImport") {
-      usage = kind;
-    } else if (diagnostic) {
-      usage = "diagnostic";
-    } else if (!exact && code.slice(m.generatedStart, m.generatedEnd) === "(") {
-      usage = "signature";
-    }
+    const exact = data.usage !== "diagnostic" && matchesSource(source, code, m);
     segments.push({
       virtualStart: m.generatedStart,
       virtualEnd: m.generatedEnd,
       originalStart: start,
       originalEnd: end,
       kind: exact ? "verbatim" : "atom",
-      usage,
+      usage: data.usage,
     });
   }
   return { text: code, segments, decorations };

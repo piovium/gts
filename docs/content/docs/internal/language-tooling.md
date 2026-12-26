@@ -87,6 +87,6 @@ The `gtsToTypingsWalker` visitor generates type information by maintaining stack
 
 ### Mapping positions
 
-`projection.ts` produces `{ text, segments, decorations }`. Segments separate exact copies from synthesized replacements. Each segment specifies which features can map through it. For example, a space can map to a call’s opening parenthesis for signature help. A bare shortcut creates a zero-width completion position after the generated dot. Diagnostic spans target the original attribute or statement without redirecting navigation.
+`projectGts` produces `{ text, segments, decorations }`. The printer records the mapping's `usage` and optional `decoration` independently. Attribute names and unquoted string values keep their source mappings. The implicit action stub has a diagnostic mapping and a separate CodeLens range. Volar reads the original ranges in `decorations` for highlighting, signature help and lenses.
 
-The content mapper serializes segments for TypeScript. Volar uses the original ranges in `decorations` for attribute names, unquoted strings, signature help and lenses.
+The content mapper calls `toTypeScriptMappings(projection)` to serialize the segments. This projection step assigns TypeScript feature flags, removes diagnostic points that would hide exact tokens and adds completion positions at generated boundaries. A run of whitespace after a bare shortcut stays compact in `segments` and expands to one exact mapping per cursor position only during serialization.

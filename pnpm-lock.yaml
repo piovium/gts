@@ -483,8 +483,8 @@ importers:
         specifier: ^1.7.2
         version: 1.7.2
       espolar:
-        specifier: ~0.8.0
-        version: 0.8.0(@types/estree@1.0.9)
+        specifier: ~0.8.2
+        version: 0.8.2(@types/estree@1.0.9)
       esrap:
         specifier: 2.2.1
         version: 2.2.1
@@ -2885,8 +2885,8 @@ packages:
     resolution: {integrity: sha512-/veY75JbMK4j1yjvuUxuVsiS/hr/4iHs9FTT6cgTexxdE0Ly/glccBAkloH/DofkjRbZU3bnoj38mOmhkZ0lHw==}
     engines: {node: '>=12'}
 
-  espolar@0.8.0:
-    resolution: {integrity: sha512-ZyqO+Zer7QCWHwtA4+8C1FjkyVSOYSU2I4j8G9EBGpFm7dxbu9L2HuGUoYPey+ityooHLxBs/Ia9unFMsc66yg==}
+  espolar@0.8.2:
+    resolution: {integrity: sha512-08NC3PRogNx+yihQ/ZdQ7kkiPxjdpk79Agz8QuVnmQtC+MN6w/IXXTGtZbQX/+AcZBeAvefVf2bUVMXBX23QEw==}
     engines: {node: '>= 26.0.0'}
     peerDependencies:
       '@types/estree': ^1.0.9
@@ -6834,7 +6834,7 @@ snapshots:
 
   escape-string-regexp@5.0.0: {}
 
-  espolar@0.8.0(@types/estree@1.0.9):
+  espolar@0.8.2(@types/estree@1.0.9):
     dependencies:
       '@typescript-eslint/types': 8.60.0
       '@volar/source-map': 2.4.27
