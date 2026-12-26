@@ -9,12 +9,6 @@ For a configured project, install `@gi-tcg/gts-content-mapper`, list it in the
 top-level `contentMappers` array in `tsconfig.json` and include `.gts` files.
 The extension contributes a bundled mapper for inferred projects.
 
-The GamingTS language server uses Volar 3 to provide attribute ranges,
-`~action` CodeLens and parser diagnostics. It requests an API connection to
-the existing TypeScript server for shortcut completions and attribute signatures.
-TypeScript provides semantic highlighting, type checking, hover, references,
-navigation and rename.
-
 ## Formatting
 
 Install [Prettier – Code formatter](https://marketplace.visualstudio.com/items?itemName=esbenp.prettier-vscode)
