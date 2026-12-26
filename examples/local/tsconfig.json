@@ -1,6 +1,13 @@
 {
   "compilerOptions": {
-    "lib": ["ESNext"],
+    "lib": [
+      "ESNext"
+    ],
+    "paths": {
+      "@example/provider/*": [
+        "../provider/dist/*.d.ts"
+      ]
+    },
     "types": [],
     "target": "esnext",
     "module": "preserve",
@@ -11,5 +18,13 @@
     "strict": true,
     "skipLibCheck": true,
   },
-  "include": ["./**/*.ts", "./**/*.gts"]
+  "contentMappers": [
+    {
+      "package": "@gi-tcg/gts-content-mapper"
+    }
+  ],
+  "include": [
+    "./**/*.ts",
+    "./**/*.gts"
+  ]
 }

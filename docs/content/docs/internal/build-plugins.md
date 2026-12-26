@@ -2,7 +2,7 @@
 title: Build Plugins
 ---
 
-GTS provides a unified build plugin (`@gi-tcg/unplugin-gts`) that supports vite, esbuild, rollup, rolldown, rspack, webpack, and bun, plus a standalone TypeScript compiler CLI (`gtsc`).
+GTS provides a unified build plugin (`@gi-tcg/unplugin-gts`) that supports vite, esbuild, rollup, rolldown, rspack, webpack, and bun.
 
 ## Unplugin (`@gi-tcg/unplugin-gts`)
 
@@ -16,14 +16,10 @@ For Bun's native plugin system, a preload script registers the plugin at startup
 preload = ["@gi-tcg/unplugin-gts/bun/preload"]
 ```
 
-## gtsc type checker(`@gi-tcg/gtsc`)
-
-A command-line TypeScript compiler with GTS support. Wraps Volar's `runTsc` with the GTS language plugin.
-
 ### Usage
 
 ```bash
-npx gtsc --noEmit
+pnpm exec tsc --noEmit --runExternalCode
 ```
 
 ## Build Plugin Configuration

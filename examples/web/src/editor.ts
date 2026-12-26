@@ -1,51 +1,30 @@
 import "@codingame/monaco-vscode-theme-defaults-default-extension";
 import getKeybindingsServiceOverride from "@codingame/monaco-vscode-keybindings-service-override";
+import * as monaco from "@codingame/monaco-vscode-editor-api";
+import getBulkEditServiceOverride from "@codingame/monaco-vscode-bulk-edit-service-override";
 import {
-  EditorApp,
-  type EditorAppConfig,
-} from "monaco-languageclient/editorApp";
-import {
-  LanguageClientWrapper,
-  type LanguageClientConfig,
-} from "monaco-languageclient/lcwrapper";
+  RegisteredFileSystemProvider,
+  RegisteredMemoryFile,
+  registerFileSystemOverlay,
+} from "@codingame/monaco-vscode-files-service-override";
 import {
   MonacoVscodeApiWrapper,
   type MonacoVscodeApiConfig,
 } from "monaco-languageclient/vscodeApiWrapper";
-import { configureDefaultWorkerFactory } from "monaco-languageclient/workerFactory";
-import * as vscode from "vscode";
 import {
-  BrowserMessageReader,
-  BrowserMessageWriter,
-} from "vscode-languageclient/browser.js";
-import EXAMPLE_CODE from "../../local/test.gts?raw";
+  useWorkerFactory,
+  Worker as WorkerConfig,
+} from "monaco-languageclient/workerFactory";
+import editorWorker from "@codingame/monaco-vscode-editor-api/esm/vs/editor/editor.worker.js?worker&url";
+import textMateWorker from "@codingame/monaco-vscode-textmate-service-override/worker?worker&url";
+import * as vscode from "vscode";
+import { sourceFiles, workspaceFiles } from "./workspace.ts";
+import { startClient } from "./client.ts";
 import GTS_LANGUAGE_CONFIG from "gamingts-vscode/language-configuration?raw";
 import GTS_SYNTAXES from "gamingts-vscode/syntaxes?raw";
-import PROVIDER_VM from "@example/provider/types/vm?raw";
-import GTS_RUNTIME from "@example/provider/types/runtime?raw";
-import type { GtsLanguageServerBrowserInitializationOptions } from "@gi-tcg/gts-language-server/browser";
-import type { RegisterLocalProcessExtensionResult } from "@codingame/monaco-vscode-api/extensions";
-import { registerDecorations } from "@gi-tcg/gts-language-client-code/decoration";
 
 const GTS_LANGUAGE_ID = "gaming-ts";
-const WORKSPACE_URI = vscode.Uri.file("/workspace");
-const EXAMPLE_FILE_URI = vscode.Uri.file("/workspace/example.gts");
-
-const loadGtsLanguageServerWorker = () => {
-  const worker = new Worker(new URL("./server.worker.ts", import.meta.url), {
-    type: "module",
-    name: "GTS Language Server",
-  });
-  worker.onmessage = (event) => {
-    console.log("Received message from worker: " + event.data);
-  };
-  return worker;
-};
-
 const setupVscodeApiConfig = (): MonacoVscodeApiConfig => {
-  // const fileSystemProvider = new RegisteredFileSystemProvider(false);
-  //   fileSystemProvider.registerFile(new RegisteredMemoryFile(EXAMPLE_FILE_URI, EXAMPLE_CODE));
-  //   registerFileSystemOverlay(1, fileSystemProvider);
   const extensionFilesOrContents = new Map<string, string | URL>();
   extensionFilesOrContents.set(
     "/workspace/language-configuration.json",
@@ -61,19 +40,37 @@ const setupVscodeApiConfig = (): MonacoVscodeApiConfig => {
     viewsConfig: {
       $type: "EditorService",
     },
-    logLevel: vscode.LogLevel.Debug,
+    workspaceConfig: {
+      workspaceProvider: {
+        trusted: true,
+        workspace: { folderUri: vscode.Uri.file("/workspace") },
+        open: async () => false,
+      },
+    },
     serviceOverrides: {
       ...getKeybindingsServiceOverride(),
+      ...getBulkEditServiceOverride(),
     },
     userConfiguration: {
       json: JSON.stringify({
         "workbench.colorTheme": "Default Dark Modern",
+        "workbench.colorCustomizations": {
+          "debugTokenExpression.string": "#ce9178",
+        },
         "editor.guides.bracketPairsHorizontal": "active",
         "editor.wordBasedSuggestions": "off",
         "editor.experimental.asyncTokenization": true,
       }),
     },
-    monacoWorkerFactory: configureDefaultWorkerFactory,
+    monacoWorkerFactory: () =>
+      useWorkerFactory({
+        workerLoaders: {
+          editorWorkerService: () =>
+            new WorkerConfig(editorWorker, { type: "module" }),
+          TextMateWorker: () =>
+            new WorkerConfig(textMateWorker, { type: "module" }),
+        },
+      }),
     extensions: [
       {
         config: {
@@ -99,20 +96,6 @@ const setupVscodeApiConfig = (): MonacoVscodeApiConfig => {
                 path: "/workspace/GamingTS.tmLanguage.json",
               },
             ],
-            semanticTokenModifiers: [
-              {
-                id: "gtsAttribute",
-                description: "Attribute name for GamingTS",
-              },
-            ],
-            semanticTokenScopes: [
-              {
-                language: GTS_LANGUAGE_ID,
-                scopes: {
-                  "*.gtsAttribute": ["emphasis"],
-                },
-              },
-            ],
           },
         },
         filesOrContents: extensionFilesOrContents,
@@ -121,95 +104,55 @@ const setupVscodeApiConfig = (): MonacoVscodeApiConfig => {
   };
 };
 
-const setupLanguageClientConfig = (): LanguageClientConfig => {
-  const worker = loadGtsLanguageServerWorker();
-  const reader = new BrowserMessageReader(worker);
-  const writer = new BrowserMessageWriter(worker);
-  console.log({ PROVIDER_VM });
-  return {
-    languageId: GTS_LANGUAGE_ID,
-    logLevel: vscode.LogLevel.Debug,
-    connection: {
-      options: {
-        $type: "WorkerDirect",
-        worker,
-      },
-      messageTransports: { reader, writer },
-    },
-    clientOptions: {
-      documentSelector: [{ language: GTS_LANGUAGE_ID }],
-      workspaceFolder: {
-        index: 0,
-        name: "workspace",
-        uri: WORKSPACE_URI,
-      },
-      initializationOptions: {
-        fs: {
-          "/provider/vm.d.ts": PROVIDER_VM,
-          "/provider/runtime.d.ts": GTS_RUNTIME,
-          "/workspace/test2.gts": "export const A = 1",
-          "/tsconfig.json": JSON.stringify({
-            compilerOptions: {
-              lib: ["esnext"],
-              types: [],
-              target: "esnext",
-              module: "preserve",
-              verbatimModuleSyntax: true,
-              erasableSyntaxOnly: true,
-              moduleDetection: "force",
-              noEmit: true,
-              strict: true,
-              skipLibCheck: true,
-            },
-            include: ["**/*.gts", "**/*.ts"],
-          }),
-        },
-        inlineGtsConfig: {
-          providerImportSource: "/provider",
-          runtimeImportSource: "/provider/runtime",
-        },
-      } satisfies GtsLanguageServerBrowserInitializationOptions,
-    },
-  };
-};
-
 export async function setupEditor(container: HTMLElement) {
-  const vscodeApiConfig = setupVscodeApiConfig();
-  const apiWrapper = new MonacoVscodeApiWrapper(vscodeApiConfig);
-  await apiWrapper.start();
-
-  const regResult = apiWrapper.getExtensionRegisterResult(`gts-monaco`) as
-    | RegisterLocalProcessExtensionResult
-    | undefined;
-  if (!regResult) {
-    console.error("Failed to register extension in MonacoVscodeApiWrapper");
-  } else {
-    const vscode = await regResult.getApi();
-    console.log({ vscode });
-    registerDecorations(vscode);
+  const files = new RegisteredFileSystemProvider(false);
+  for (const [path, text] of Object.entries(workspaceFiles())) {
+    files.registerFile(new RegisteredMemoryFile(monaco.Uri.file(path), text));
   }
-
-  const editorAppConfig: EditorAppConfig = {
-    codeResources: {
-      modified: {
-        text: EXAMPLE_CODE,
-        uri: EXAMPLE_FILE_URI.path,
-      },
-    },
-    editorOptions: {
-      minimap: {
-        enabled: false,
-      },
-    },
+  const overlay = registerFileSystemOverlay(1, files);
+  const config = setupVscodeApiConfig();
+  config.viewsConfig.openEditorFunc = async (ref) => {
+    editor.setModel(ref.object.textEditorModel);
+    return editor;
   };
-
-  const languageClientConfig = setupLanguageClientConfig();
-  const lcWrapper = new LanguageClientWrapper(languageClientConfig);
-  await lcWrapper.start();
-
-  const editorApp = new EditorApp(editorAppConfig);
-  await editorApp.start(container);
-
-  await vscode.workspace.openTextDocument(EXAMPLE_FILE_URI);
-  await vscode.window.showTextDocument(EXAMPLE_FILE_URI);
+  const wrapper = new MonacoVscodeApiWrapper(config);
+  await wrapper.start();
+  monaco.languages.register({ id: "typescript", extensions: [".ts"] });
+  const editor = monaco.editor.create(container, {
+    model: null,
+    automaticLayout: true,
+    minimap: { enabled: false },
+    wordBasedSuggestions: "off",
+  });
+  const tabs = document.getElementById("files")!;
+  const models: monaco.editor.ITextModel[] = [];
+  for (const [path, text] of Object.entries(sourceFiles)) {
+    const language = path.endsWith(".gts") ? GTS_LANGUAGE_ID : "typescript";
+    const model = monaco.editor.createModel(
+      text,
+      language,
+      monaco.Uri.file(path),
+    );
+    models.push(model);
+    const button = document.createElement("button");
+    button.textContent = path.split("/").at(-1)!;
+    button.onclick = () => {
+      editor.setModel(model);
+      editor.focus();
+    };
+    editor.onDidChangeModel(() => {
+      button.toggleAttribute("aria-current", editor.getModel() === model);
+    });
+    tabs.append(button);
+  }
+  editor.setModel(models[0]);
+  editor.focus();
+  const stop = await startClient(document.getElementById("status")!);
+  window.addEventListener("pagehide", (event) => {
+    if (event.persisted) return;
+    void stop();
+    editor.dispose();
+    models.forEach((model) => model.dispose());
+    overlay.dispose();
+  });
 }

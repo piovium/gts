@@ -14,10 +14,8 @@ nodeLinker: hoisted
 minimumReleaseAgeExclude:
   - '@gi-tcg/*'
   - '@gytx/*'
+  - '@gytx-ai-slops/*'
   - espolar
 
 catalog:
-  typescript: ^6.0.3
-
-patchedDependencies:
-  '@volar/typescript': patches/@volar__typescript.patch
+  typescript: 7.1.2

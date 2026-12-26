@@ -8,15 +8,15 @@ title: Introduction
 
 ## Documentation Index
 
-| Document                                   | Description                                                                       |
-| ------------------------------------------ | --------------------------------------------------------------------------------- |
-| [Architecture](/docs/architecture)         | Monorepo structure, package map, dependency graph, and build system               |
-| [GTS Syntax](/docs/gts-syntax)             | Language syntax reference with formal grammar and examples                        |
-| [Transpiler](/docs/transpiler)             | Transpiler internals: parsing, AST, transformation pipeline                       |
-| [Runtime](/docs/runtime)                   | Runtime system: ViewModel, bindings, define execution                             |
-| [Language Tooling](/docs/language-tooling) | Volar integration, language server, VS Code extension, and TypeScript plugin      |
-| [Build Plugins](/docs/build-plugins)       | Build plugins (vite, esbuild, rollup, webpack, and more) plus `gtsc` CLI compiler |
-| [Configuration](/docs/configuration)       | Configuration resolution, `package.json` fields, and defaults                     |
+| Document                                   | Description                                                                  |
+| ------------------------------------------ | ---------------------------------------------------------------------------- |
+| [Architecture](/docs/architecture)         | Monorepo structure, package map, dependency graph, and build system          |
+| [GTS Syntax](/docs/gts-syntax)             | Language syntax reference with formal grammar and examples                   |
+| [Transpiler](/docs/transpiler)             | Transpiler internals: parsing, AST, transformation pipeline                  |
+| [Runtime](/docs/runtime)                   | Runtime system: ViewModel, bindings, define execution                        |
+| [Language Tooling](/docs/language-tooling) | Volar integration, language server, VS Code extension, and TypeScript plugin |
+| [Build Plugins](/docs/build-plugins)       | Build plugins (vite, esbuild, rollup, webpack, and more)                     |
+| [Configuration](/docs/configuration)       | Configuration resolution, `package.json` fields, and defaults                |
 
 ## How GTS Works (Summary)
 
@@ -27,7 +27,7 @@ GTS (GamingTS) extends TypeScript with a declarative DSL for defining game entit
 3. **Erases** TypeScript type annotations to produce plain JavaScript
 4. **Prints** the output with source maps using `esrap`
 
-For IDE support, a parallel Volar-based pipeline generates TypeScript type declarations with precise source-to-generated code mappings, enabling completions, diagnostics, and navigation in editors.
+For IDE support, the content mapper generates TypeScript type declarations with precise source-to-generated code mappings, enabling completions, diagnostics, and navigation in editors.
 
 ```
 ┌─────────────────────────────────────────────────────────────┐
@@ -45,23 +45,23 @@ For IDE support, a parallel Volar-based pipeline generates TypeScript type decla
                       │
          ┌────────────┴────────────────────────────┐
          │                                         │
-    Runtime Path                            IDE / Volar Path
+    Runtime Path                            TypeScript Path
          │                                         │
   ┌──────┴──────┐                      ┌───────────┴────────┐
   │ GTS -> TS   │                      │ GTS -> TypeScript  │
-  │ Transform   │                      │ Typings (Volar)    │
+  │ Transform   │                      │ Typing projection  │
   └──────┬──────┘                      └───────────┬────────┘
          │                                         │
   ┌──────┴──────┐                      ┌───────────┴────────┐
-  │ TS Erasure  │                      │ Replacement Pass   │
+  │ TS Erasure  │                      │ Type fragments     │
   └──────┬──────┘                      └───────────┬────────┘
          │                                         │
   ┌──────┴──────┐                      ┌───────────┴────────┐
   │ esrap Print │                      │ espolar Print      │
-  │ + SourceMap │                      │ + Volar Mappings   │
+  │ + SourceMap │                      │ + TS span maps     │
   └──────┬──────┘                      └───────────┬────────┘
          │                                         │
-     .js output                            Language Server
+     .js output                            Language servers
      (bundlers, CLI)                      (completions, etc.)
 ```
 

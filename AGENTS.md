@@ -56,7 +56,6 @@ GamingTS (GTS) is a TypeScript-based DSL toolchain for Genshin Impact TCG card d
 |---|---|---|
 | `packages/transpiler` | Core: parse `.gts` → AST → transform → `{ code, sourceMap }` | Entry: `src/index.ts`. Uses acorn + esrap. |
 | `packages/language-plugin` | Volar language plugin for `.gts` | Depends on `@volar/language-core`. |
-| `packages/tsc` | Custom TSC wrapper (`gtsc`) that supports `.gts` | Uses `@volar/typescript`. |
 | `packages/language-server` | LSP server (node + browser) | Uses Volar framework; bin: `gts-language-server`. |
 | `packages/vscode` | VS Code extension | CJS only; language ID `gaming-ts`, extension `.gts`; packaged with `vsce`. |
 | `packages/unplugin` | Bundler plugin (vite, esbuild, rollup, rspack, webpack, bun) | Entry points per bundler under `./vite`, `./esbuild`, etc. |

@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 if (process.argv.includes("--version")) {
-  const pkgJSON = await import("../package.json");
-  console.log(`${pkgJSON["version"]}`);
+  const { default: pkg } = await import("../package.json", {
+    with: { type: "json" },
+  });
+  console.log(pkg.version);
 } else {
-  await import("../dist/node/node.js");
+  await import("../dist/node.js");
 }

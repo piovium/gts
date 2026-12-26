@@ -6,26 +6,43 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test:browser": "pnpm build && node tests/browser.mjs"
   },
   "dependencies": {
     "monaco-languageclient": "~10.7.0",
+    "@codingame/monaco-vscode-api": "~25.1.2",
+    "@codingame/monaco-vscode-textmate-service-override": "~25.1.2",
     "@codingame/monaco-vscode-theme-defaults-default-extension": "~25.1.2",
     "@codingame/monaco-vscode-keybindings-service-override": "~25.1.2",
     "vscode": "npm:@codingame/monaco-vscode-extension-api@~25.1.2",
-    "vscode-languageclient": "~9.0.1"
+    "vscode-languageclient": "~9.0.1",
+    "@codingame/monaco-vscode-files-service-override": "~25.1.2",
+    "@codingame/monaco-vscode-bulk-edit-service-override": "~25.1.2",
+    "@codingame/monaco-vscode-editor-api": "~25.1.2",
+    "@gi-tcg/gts-content-mapper": "workspace:*",
+    "@gi-tcg/gts-language-client-code": "workspace:*"
+  },
+  "peerDependencies": {
+    "@gytx-ai-slops/ts-browser-content-mapper": "~0.1.2"
+  },
+  "peerDependenciesMeta": {
+    "@gytx-ai-slops/ts-browser-content-mapper": {
+      "optional": true
+    }
   },
   "overrides": {
     "vscode": "npm:@codingame/monaco-vscode-extension-api@~25.1.2"
   },
   "devDependencies": {
+    "@gytx-ai-slops/ts-browser-content-mapper": "~0.1.2",
     "@types/node": "^24.10.1",
-    "typescript": "~5.9.3",
+    "playwright": "1.66.0",
+    "typescript": "catalog:",
     "vite": "^8.0.0",
     "vite-plugin-solid": "^2.11.10",
     "@example/provider": "workspace:*",
     "gamingts-vscode": "workspace:*",
-    "@gi-tcg/gts-language-server": "workspace:*",
-    "@gi-tcg/gts-language-client-code": "workspace:*"
+    "@gi-tcg/gts-language-server": "workspace:*"
   }
 }

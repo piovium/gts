@@ -1,58 +1,49 @@
+import { realpath } from "node:fs/promises";
+import { createRequire } from "node:module";
+import { pathToFileURL } from "node:url";
 import {
+  type Connection,
   createConnection,
   createServer,
-  createTypeScriptProject,
-  Diagnostic,
-  Disposable,
-  loadTsdkByPath,
+  createSimpleProject,
 } from "@volar/language-server/node.js";
-import { createGtsLanguagePlugin } from "@gi-tcg/gts-language-plugin";
-import { createLanguageServicePlugins } from "./services/index.ts";
-import { PROJECT_FILE_WATCH_PATTERNS } from "./file_watcher.ts";
-import path from "node:path";
+import { createGtsService } from "./plugin.ts";
+import { createTypeScriptQueries } from "./typescript.ts";
+
+interface TypeScriptApiConnection {
+  pipe: string;
+  packageJsonPath: string;
+}
+
+async function connect(connection: Connection) {
+  const info = await connection.sendRequest<TypeScriptApiConnection | null>(
+    "gamingTs/typescriptApiConnection",
+  );
+  if (!info) return;
+  // The wire format and AST belong to the running server's SDK.
+  const manifest = await realpath(info.packageJsonPath);
+  const require = createRequire(manifest);
+  const { name } = require(manifest);
+  const load = (subpath: "async" | "ast") =>
+    import(pathToFileURL(require.resolve(`${name}/${subpath}`)).href);
+  const { API }: typeof import("typescript/async") = await load("async");
+  const ast: typeof import("typescript/ast") = await load("ast");
+  const api = await API.fromLSPConnection({ pipe: info.pipe });
+  return { api, ast };
+}
 
 const connection = createConnection();
 const server = createServer(connection);
-let projectFileWatcher: Disposable | undefined;
+const queries = createTypeScriptQueries(connection, connect);
 
-connection.listen();
-
-connection.onInitialize(async (params) => {
-  const tsdk = loadTsdkByPath(
-    params.initializationOptions.typescript.tsdk,
-    params.locale,
-  );
-  return server.initialize(
-    params,
-    createTypeScriptProject(tsdk.typescript, tsdk.diagnosticMessages, () => {
-      return {
-        languagePlugins: [
-          createGtsLanguagePlugin(tsdk.typescript, {
-            pathModule: path,
-          }),
-        ],
-      };
-    }),
-    createLanguageServicePlugins(tsdk.typescript),
-  );
-});
-
-connection.onInitialized(async () => {
-  server.initialized();
-  projectFileWatcher = await server.fileWatcher.watchFiles(
-    PROJECT_FILE_WATCH_PATTERNS,
-  );
-});
-
-connection.onShutdown(() => {
-  projectFileWatcher?.dispose();
+connection.onInitialize((params) =>
+  server.initialize(params, createSimpleProject([]), [
+    createGtsService(connection, queries),
+  ]),
+);
+connection.onInitialized(() => server.initialized());
+connection.onShutdown(async () => {
   server.shutdown();
+  await queries.dispose();
 });
-
-process.on("uncaughtException", (err) => {
-  console.error("Uncaught exception:", err);
-});
-
-process.on("unhandledRejection", (reason, promise) => {
-  console.error("Unhandled rejection at:", promise, "reason:", reason);
-});
+connection.listen();
