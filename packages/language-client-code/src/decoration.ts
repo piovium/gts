@@ -45,7 +45,7 @@ function excludeOverlaps(ranges: vscode.Range[], higher: vscode.Range[]) {
 
 export function registerDecorations(
   vscode: typeof import("vscode"),
-  client?: BaseLanguageClient,
+  client: BaseLanguageClient,
   {
     attributes = true,
     elementIcons = true,

@@ -311,7 +311,7 @@ export function getPrintOptions(
         context.writeNode(node.object as EspolarAST.Node);
         context.write(".");
         context.writeSource(node.whiteSpaceStart, node.whiteSpaceEnd);
-        context.write("// @ts-ignore\nωAttrNameHint;");
+        context.write("// @ts-ignore\n__gts_attrNameHint;");
       },
       ErrorStatement(node: any, context: PrinterContext<MappingData>) {
         if (node.range) {
