@@ -6,8 +6,10 @@ export default defineConfig({
   ...(parentConfig as ViteUserConfig),
   publicDir: "dist",
   test: {
+    testTimeout: 60_000,
     projects: [
       {
+        extends: true,
         test: {
           name: "node",
           environment: "node",
@@ -20,7 +22,6 @@ export default defineConfig({
         test: {
           name: "browser",
           include: ["**/*.browser.test.{ts,tsx}"],
-          testTimeout: 60_000,
           expect: { poll: { timeout: 10_000 } },
           browser: {
             enabled: true,
