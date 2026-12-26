@@ -10,7 +10,7 @@ class CharacterBuilder {
   addSkill(skill: SkillBuilder) {}
 }
 
-type CharacterHandle<VarNames extends string> = number & {
+export type CharacterHandle<VarNames extends string> = number & {
   readonly _character: unique symbol;
   readonly varNames: VarNames;
 };
@@ -21,7 +21,7 @@ type BuilderMeta = {
 
 type Tag = "hydro" | "catalyst" | "mondstadt" | "liyue" | "pole" | "pyro";
 
-type CharacterSkillHandle = number & {
+export type CharacterSkillHandle = number & {
   readonly _characterSkill: unique symbol;
 };
 
@@ -214,7 +214,7 @@ class EntityBuilder {
   constructor(type: "summon" | "status") {}
 }
 
-type SummonHandle<VarNames extends string> = number & {
+export type SummonHandle<VarNames extends string> = number & {
   readonly _summon: unique symbol;
   readonly varNames: VarNames;
 };

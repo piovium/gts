@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 338" role="img" aria-labelledby="title">
+  <title id="title">Editor, TypeScript and GTS language server connections</title>
+  <style>
+    text { font: 16px system-ui, sans-serif; text-anchor: middle; fill: #172b4d }
+    .label { font-weight: 650 }
+    .note { font-size: 15px; fill: #415573 }
+    .panel { fill: white; stroke: #b7c8de }
+    .blue { fill: #dfedff; stroke: #82afe9 }
+    .teal { fill: #d3f5ec; stroke: #65bdaa }
+    .flow { fill: none; stroke: #546d90; stroke-width: 1.6; marker-end: url(#arrow) }
+  </style>
+  <defs>
+    <marker id="arrow" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto">
+      <path d="M0 0 7 3.5 0 7Z" fill="#546d90"/>
+    </marker>
+  </defs>
+  <rect width="640" height="338" rx="14" fill="#f5f8fc"/>
+  <rect class="blue" x="21" y="20" width="598" height="52" rx="9"/>
+  <text class="label" x="320" y="52">Editor client</text>
+  <path class="flow" d="M133 72V141"/>
+  <path class="flow" d="M507 72V141"/>
+  <text class="note" x="208" y="111">GTS and TS</text>
+  <text class="note" x="466" y="111">GTS</text>
+
+  <rect class="panel" x="21" y="143" width="224" height="68" rx="9"/>
+  <text class="label" x="133" y="171">TypeScript server</text>
+  <text class="note" x="133" y="194">Project and checker</text>
+  <rect class="panel" x="395" y="143" width="224" height="68" rx="9"/>
+  <text class="label" x="507" y="171">GTS server</text>
+  <text class="note" x="507" y="194">Syntax and triggers</text>
+  <path class="flow" d="M395 182H248"/>
+  <text class="note" x="320" y="168">SDK queries</text>
+
+  <path class="flow" d="M133 211V263"/>
+  <path class="flow" d="M507 211V263"/>
+  <rect class="teal" x="21" y="265" width="224" height="52" rx="9"/>
+  <text class="label" x="133" y="297">Content mapper</text>
+  <rect class="teal" x="395" y="265" width="224" height="52" rx="9"/>
+  <text class="label" x="507" y="297">GTS projection</text>
+  <path class="flow" d="M245 291H392"/>
+  <text class="note" x="320" y="280">Requests</text>
+</svg>

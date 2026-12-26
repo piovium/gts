@@ -1,7 +1,5 @@
-import { MelodyLoop,  } from "./test.gts";
+import { MelodyLoop } from "./test.gts";
 
-declare global {
-    var console: any;
-}
+declare const console: { log(value: unknown): void };
 
 console.log(MelodyLoop);

@@ -1,13 +1,5 @@
 {
-  "title": "Internal Dev Notes",
+  "title": "Internal Notes",
   "root": true,
-  "pages": [
-    "index",
-    "architecture",
-    "gts-syntax",
-    "runtime",
-    "language-tooling",
-    "build-plugins",
-    "configuration"
-  ]
+  "pages": ["index", "transpiler", "runtime", "language-tooling"]
 }

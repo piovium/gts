@@ -1,0 +1,55 @@
+import type { Projection, ProjectionSegment } from "@gi-tcg/gts-transpiler";
+import type { SpanMapping } from "@gytx-ai-slops/ts-browser-content-mapper";
+
+// SpanMapFeature. Formatting belongs to the GTS formatter, and diagnostic
+// spans must not intercept language service queries.
+const features = {
+  source: 0xfffff & ~2048,
+  signature: 2,
+  completion: 4,
+  autoImport: 1024, // CodeActions. Keep insertion points out of cursor queries.
+  diagnostic: 0,
+} satisfies Record<ProjectionSegment["usage"], number>;
+
+function completionPoint(virtual: number, original: number): SpanMapping {
+  return [virtual, 0, original, 0, 0, features.completion];
+}
+
+/** Expand the compact projection only for consumers of TypeScript's span map. */
+export function toTypeScriptMappings({ segments }: Projection): SpanMapping[] {
+  const mappings: SpanMapping[] = [];
+  for (const [i, s] of segments.entries()) {
+    if (s.usage === "completion") {
+      // TS needs an exact position for each cursor in the whitespace run.
+      for (let offset = s.originalStart; offset <= s.originalEnd; offset++) {
+        mappings.push(completionPoint(s.virtualStart, offset));
+      }
+      continue;
+    }
+    mappings.push([
+      s.virtualStart,
+      s.virtualEnd - s.virtualStart,
+      s.originalStart,
+      s.originalEnd - s.originalStart,
+      s.kind === "verbatim" ? 0 : 1,
+      // TS tries the first completion candidate. A replacement must not
+      // take precedence over the exact cursor at its boundary.
+      s.kind === "atom"
+        ? features[s.usage] & ~features.completion
+        : features[s.usage],
+    ]);
+    // Both `health |` and `health MaxHealth|` can end at a generated ')'.
+    // Preserve the exact cursor when the next character has no source span.
+    const next = segments[i + 1];
+    if (
+      ((s.usage === "source" && s.kind === "verbatim") ||
+        s.usage === "signature") &&
+      s.virtualEnd > s.virtualStart &&
+      next &&
+      next.virtualStart > s.virtualEnd
+    ) {
+      mappings.push(completionPoint(s.virtualEnd, s.originalEnd));
+    }
+  }
+  return mappings;
+}

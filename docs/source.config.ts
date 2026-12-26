@@ -9,4 +9,7 @@ export const docs = defineDocs({
   },
 });
 
-export default defineConfig();
+export default defineConfig({
+  // Keep public figure URLs intact in the Markdown and llms.txt exports.
+  mdxOptions: { remarkImageOptions: false },
+});

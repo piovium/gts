@@ -32,5 +32,3 @@ export function transform(
     sourceMap: map,
   };
 }
-
-export { transformForVolar } from "./volar/index.ts";

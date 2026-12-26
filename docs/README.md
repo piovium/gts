@@ -1,14 +1,11 @@
-# docs
+# GamingTS documentation
 
-This is a Tanstack Start application generated with
-[Create Fumadocs](https://github.com/fuma-nama/fumadocs).
+Run these commands from the repository root after installing the workspace dependencies.
 
-Run development server:
+| Command | Purpose |
+| --- | --- |
+| `pnpm --filter @gi-tcg/gts-docs dev` | Preview the site at http://localhost:3000 |
+| `pnpm --filter @gi-tcg/gts-docs types:check` | Generate the MDX collection and check TypeScript |
+| `pnpm --filter @gi-tcg/gts-docs build` | Build and prerender the site |
 
-```bash
-npm run dev
-# or
-pnpm dev
-# or
-yarn dev
-```
+Pages and navigation live in [content/docs](content/docs). The [architecture figures](public/figures) are standalone SVGs.

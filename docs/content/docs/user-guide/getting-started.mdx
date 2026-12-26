@@ -1,133 +1,84 @@
 ---
-title: 快速上手
+title: 项目配置
+description: 让构建工具和 TypeScript 为同一个 .gts 文件找到相同的 Provider 和运行时。
 ---
 
-本文介绍如何从零开始搭建一个使用 GTS 的项目，并编写你的第一张卡牌定义。
+## 指定模块
 
-## 项目配置
+先安装项目选用的 Provider。下文用 `@acme/definitions` 代指这个包，请换成实际包名。示例使用标准运行时和 Vite。
 
-### 安装依赖
+```sh
+pnpm add @gi-tcg/gts-runtime
+pnpm add -D vite @gi-tcg/unplugin-gts
+```
 
-GTS 工具链需要以下 npm 包：
-
-- `@gi-tcg/gts-transpiler` — transpiler 核心
-- `@gi-tcg/gts-runtime` — 运行时库
-- `@gi-tcg/unplugin-gts` — 构建插件（vite、esbuild 等）
-- `@gi-tcg/gtsc` — CLI 类型检查（可选）
-
-此外，你还需要一个 **Provider** 包——它定义了你的游戏领域的 ViewModel（即可用的 `define` 属性和快捷函数）。以七圣召唤为例，Provider 来自 `genius-invokation` 项目的 `@gi-tcg/core` 包。
-
-### 配置 `package.json`
-
-在项目的 `package.json` 中添加 `gamingTs` 字段，指定 Provider 和 Runtime 的导入路径：
+在 `package.json` 顶层添加 `gamingTs`。
 
 ```json
 {
   "gamingTs": {
-    "providerImportSource": "@gi-tcg/core/gts",
-    "runtimeImportSource": "@gi-tcg/core/gts"
+    "providerImportSource": "@acme/definitions",
+    "runtimeImportSource": "@gi-tcg/gts-runtime"
   }
 }
 ```
 
-- `providerImportSource` — Provider 包的路径前缀，将从此路径的 `/vm` 子路径导入 root ViewModel
-- `runtimeImportSource` — Runtime 函数（`createDefine`、`createBinding`）的导入源
+| 字段 | 用途 | 默认值 |
+| --- | --- | --- |
+| `providerImportSource` | 自动追加 `/vm`，从该模块默认导入根 ViewModel | `@gi-tcg/core/gts` |
+| `runtimeImportSource` | 直接从该模块导入 `createBinding`、`createDefine` 和类型检查所需的 `TypingUtils` | `@gi-tcg/gts-runtime` |
 
-### 构建集成
+工具从源文件所在目录向上查找，使用第一个含有 `gamingTs` 的 `package.json`。缺少的字段使用默认值，父目录的配置不会合并进来。构建插件参数和类型映射器的 `options` 分别覆盖各自读到的配置。通常只需在 `package.json` 中设置一次。
 
-使用 vite：
+## 接入构建
+
+在 `vite.config.ts` 中注册插件。
 
 ```ts
-import { gts } from "@gi-tcg/unplugin-gts/vite";
+import gts from "@gi-tcg/unplugin-gts/vite";
+import { defineConfig } from "vite";
 
-export default {
+export default defineConfig({
   plugins: [gts()],
-};
+});
 ```
 
-## 第一个角色定义
+在入口模块中写 `import "./output.gts";` 即可加载并执行定义。插件把 `.gts` 转成 JavaScript 并生成源码映射。使用其他构建工具时，可选择同一包下的 `/rollup`、`/rolldown`、`/esbuild`、`/webpack` 或 `/rspack` 入口。
 
-下面是一个最小但完整的角色定义示例：
+## 启用类型检查
 
-```gts
-import { DamageType, DiceType } from "@gi-tcg/core/builder";
+安装支持内容映射器（content mapper）的 TypeScript。以下配置使用本仓库的 TypeScript 7.1 系列。
 
-define skill {
-  id 12011 as WhisperOfWater;
-  skillType normal;
-  cost DiceType.Hydro, 1;
-  cost DiceType.Void, 2;
-  :damage(DamageType.Physical, 2);
-}
+```sh
+pnpm add -D typescript@~7.1.0 @gi-tcg/gts-content-mapper
+```
 
-define skill {
-  id 12012 as ShiningMiracle;
-  skillType elemental;
-  cost DiceType.Hydro, 3;
-  :damage(DamageType.Hydro, 3);
-  :heal(1, $.my.character);
-}
+把 `contentMappers` 放在 `tsconfig.json` 顶层，并让 `include` 覆盖源文件。下面假设源码位于 `src` 目录。
 
-define character {
-  id 1201 as Barbara;
-  since "v3.3.0";
-  tags hydro, catalyst, mondstadt;
-  health 10;
-  energy 3;
-  skills WhisperOfWater, ShiningMiracle;
+```json
+{
+  "compilerOptions": {
+    "module": "preserve",
+    "strict": true,
+    "noEmit": true,
+    "verbatimModuleSyntax": true,
+    "erasableSyntaxOnly": true
+  },
+  "contentMappers": [{ "package": "@gi-tcg/gts-content-mapper" }],
+  "include": ["src/**/*.ts", "src/**/*.gts"]
 }
 ```
 
-### 关键要点
+在可信项目中运行 `pnpm exec tsc --noEmit --runExternalCode`。该选项允许 TypeScript 执行映射器。若提示找不到 `@acme/definitions/vm`，请检查 Provider 是否导出了 `./vm` 及对应的类型声明。
 
-1. **`import`** 从 Provider 导入类型和工具（`DamageType`、`DiceType`、`$` 查询宏等）
-2. **`define skill { ... }`** 定义技能——先写技能，再在角色中引用
-3. **`define character { ... }`** 定义角色——包含 `id`、`tags`、基础属性、`skills` 列表
-4. **`as Name`** 将定义导出为一个变量，供其他定义引用
-5. **快捷函数** 以 `:method(args)` 形式在技能体内调用
+## 编辑器与格式化
 
-## 第一个卡牌定义
+在 VS Code 中启用 **GamingTS** 和 **TypeScript Native Preview**，选择支持内容映射器的 TypeScript SDK，并确认 `js/ts.contentMappers.enabled` 已开启。
 
-```gts
-define status {
-  id 106 as Frozen;
-  oneDuration;
-  tags disableSkill;
-  on increaseDamaged {
-    when :( [DamageType.Pyro, DamageType.Physical].includes(:e.type) );
-    :e.increaseDamage(2);
-    :dispose();
-  }
+使用 Prettier 时，运行 `pnpm add -D prettier @gi-tcg/prettier-plugin-gts`，在 `.prettierrc` 中注册插件。
+
+```json
+{
+  "plugins": ["@gi-tcg/prettier-plugin-gts"]
 }
 ```
-
-这个定义创建了一个名为"冻结"的角色状态：
-- `oneDuration` — 持续到回合结束
-- `tags disableSkill` — 标记为禁用技能
-- `on increaseDamaged` — 当所附属角色受伤时触发
-- `when :( ... )` — 条件过滤器（仅火元素/物理伤害触发）
-- `:e.increaseDamage(2)` — 增加伤害
-- `:dispose()` — 移除此状态
-
-## 文件组织
-
-在 `genius-invokation` 中，`.gts` 文件按此结构组织：
-
-```
-data/src/
-├── begin.ts               # 入口：创建 Registry，开始作用域
-├── end.ts                 # 结束作用域，导出 getter
-├── index.ts               # 聚合所有数据文件
-├── commons.gts            # 通用共享状态（冻结、结晶等）
-├── characters/
-│   ├── pyro/mavuika.gts
-│   ├── hydro/furina.gts
-│   └── ...
-└── cards/
-    ├── equipment/weapon/sword.gts
-    ├── event/food.gts
-    ├── support/ally.gts
-    └── ...
-```
-
-`begin.ts` 和 `end.ts` 包装了数据加载作用域，确保所有 `define` 语句的副作用被正确记录。
