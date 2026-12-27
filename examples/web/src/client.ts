@@ -4,6 +4,7 @@ import {
   BrowserMessageWriter,
 } from "vscode-languageclient/browser.js";
 import * as vscode from "vscode";
+import { completionMiddleware } from "@gi-tcg/gts-language-client-code/completion";
 import {
   registerDecorations,
   type DecorationOptions,
@@ -23,6 +24,7 @@ function createClient(
     },
     clientOptions: {
       documentSelector,
+      middleware: completionMiddleware,
       workspaceFolder: {
         index: 0,
         name: "workspace",

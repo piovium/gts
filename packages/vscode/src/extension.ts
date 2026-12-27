@@ -1,6 +1,7 @@
 import * as vscode from "vscode";
 import { LanguageClient, TransportKind } from "vscode-languageclient/node.js";
 import type { ExtensionAPI, TypeScriptSDK } from "typescript/vscode";
+import { registerCompletionMiddleware } from "@gi-tcg/gts-language-client-code/completion";
 import { registerDecorations } from "@gi-tcg/gts-language-client-code/decoration";
 
 async function registerTypeScript(context: vscode.ExtensionContext) {
@@ -28,6 +29,9 @@ async function registerTypeScript(context: vscode.ExtensionContext) {
     return;
   }
 
+  if (typeof api.registerLspMiddleware === "function") {
+    context.subscriptions.push(registerCompletionMiddleware(api));
+  }
   let latest: TypeScriptSDK | undefined;
   context.subscriptions.push(
     api.onLanguageServerInitialized((sdk) => {
@@ -75,7 +79,11 @@ export async function activate(context: vscode.ExtensionContext) {
         .fsPath,
       transport: TransportKind.ipc,
     },
-    { documentSelector: [{ language: "gaming-ts" }] },
+    {
+      documentSelector: [{ language: "gaming-ts" }],
+      // Pure-GTS completion no need for filtering
+      // middleware: completionMiddleware,
+    },
   );
   let decorations: vscode.Disposable | undefined;
   function configureDecorations() {

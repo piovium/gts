@@ -413,6 +413,9 @@ importers:
       '@types/vscode':
         specifier: ^1.120.0
         version: 1.120.0
+      typescript:
+        specifier: 'catalog:'
+        version: 7.1.2
       vscode-languageclient:
         specifier: ~9.0.1
         version: 9.0.1

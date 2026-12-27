@@ -1,8 +1,7 @@
 import type {} from "@vitest/browser-playwright";
-import { afterEach, beforeAll, expect, onTestFinished, test, vi } from "vitest";
+import { afterEach, beforeAll, expect, test, vi } from "vitest";
 import {
   cdp,
-  commands,
   locators,
   page,
   server,
