@@ -10,7 +10,7 @@
     "test": "pnpm build && vitest"
   },
   "dependencies": {
-    "tsgo-browser-languageserver": "~0.1.3",
+    "tsgo-browser-languageserver": "~0.2.0",
     "monaco-languageclient": "~10.7.0",
     "@codingame/monaco-vscode-api": "~25.1.2",
     "@codingame/monaco-vscode-textmate-service-override": "~25.1.2",

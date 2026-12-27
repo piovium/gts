@@ -15,9 +15,7 @@ test("the two Workers expose independent LSP features without Monaco", async ({
   onTestFinished,
 }) => {
   const wasm = readFileSync(
-    new URL(
-      import.meta.resolve("tsgo-browser-languageserver/tsc.wasm"),
-    ),
+    new URL(import.meta.resolve("tsgo-browser-languageserver/tsc.wasm")),
   );
   vi.stubGlobal("fetch", async () => new Response(wasm));
   onTestFinished(() => void vi.unstubAllGlobals());
@@ -68,7 +66,7 @@ test("the two Workers expose independent LSP features without Monaco", async ({
   const ts = createWorker();
   await import("../src/ls-workers/ts.worker.ts");
   const connect = vi.fn(() =>
-    ts.request<{ pipe: string }>("typescript/initializeAPIConnection"),
+    ts.request<{ pipe: string }>("custom/initializeAPISession"),
   );
   const init = {
     processId: null,
