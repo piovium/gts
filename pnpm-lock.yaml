@@ -397,9 +397,6 @@ importers:
       '@types/node':
         specifier: ^24.3.0
         version: 24.10.4
-      tsgo-browser-languageserver:
-        specifier: ~0.1.3
-        version: 0.1.3
       typescript:
         specifier: 'catalog:'
         version: 7.1.2
