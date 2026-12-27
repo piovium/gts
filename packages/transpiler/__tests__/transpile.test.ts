@@ -14,10 +14,6 @@ test("basic transpile pipeline", async () => {
   );
   const { code, sourceMap } = transpile(source, "test.gts", {});
   expect(code).toMatchSnapshot();
-  require("node:fs").writeFileSync(
-    path.resolve(import.meta.dirname, "../../../temp/out.js"),
-    `${code}\n//# sourceMappingURL=${sourceMap.toUrl()}`,
-  );
   parse(code, { ecmaVersion: "latest", sourceType: "module" });
 
   const inline = sourceMap.toUrl().split(",")[1];
