@@ -1,4 +1,4 @@
-import { connectAPI } from "@gytx-ai-slops/ts-browser-content-mapper";
+import { connectAPI } from "tsgo-browser-languageserver";
 import * as ast from "typescript/ast";
 import {
   createConnection,

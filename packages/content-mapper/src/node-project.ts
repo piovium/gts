@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { resolveGtsConfigSync, type GtsConfig } from "@gi-tcg/gts-transpiler";
-import type { OpenProjectParams } from "@gytx-ai-slops/ts-browser-content-mapper";
+import type { OpenProjectParams } from "tsgo-browser-languageserver";
 import type { Project } from "./connection.ts";
 
 // Snapshot nested and ancestor manifests once per project. Use the same bytes

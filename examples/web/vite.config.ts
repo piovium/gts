@@ -2,7 +2,7 @@ import { defineConfig } from "vite";
 
 export default defineConfig({
   optimizeDeps: {
-    include: ["@gytx-ai-slops/ts-browser-content-mapper"],
+    include: ["tsgo-browser-languageserver"],
   },
   worker: { format: "es" },
 });

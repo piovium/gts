@@ -1,5 +1,5 @@
 import { createConnection, type OpenProject } from "./connection.ts";
-import type { ContentMapper } from "@gytx-ai-slops/ts-browser-content-mapper";
+import type { ContentMapper } from "tsgo-browser-languageserver";
 import manifest from "../package.json" with { type: "json" };
 
 export const createMapper = (openProject?: OpenProject): ContentMapper => ({

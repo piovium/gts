@@ -10,6 +10,7 @@
     "test": "pnpm build && vitest"
   },
   "dependencies": {
+    "tsgo-browser-languageserver": "~0.1.3",
     "monaco-languageclient": "~10.7.0",
     "@codingame/monaco-vscode-api": "~25.1.2",
     "@codingame/monaco-vscode-textmate-service-override": "~25.1.2",
@@ -23,19 +24,10 @@
     "@gi-tcg/gts-content-mapper": "workspace:*",
     "@gi-tcg/gts-language-client-code": "workspace:*"
   },
-  "peerDependencies": {
-    "@gytx-ai-slops/ts-browser-content-mapper": "~0.1.2"
-  },
-  "peerDependenciesMeta": {
-    "@gytx-ai-slops/ts-browser-content-mapper": {
-      "optional": true
-    }
-  },
   "overrides": {
     "vscode": "npm:@codingame/monaco-vscode-extension-api@~25.1.2"
   },
   "devDependencies": {
-    "@gytx-ai-slops/ts-browser-content-mapper": "~0.1.2",
     "@types/node": "^24.10.1",
     "@vitest/browser-playwright": "4.1.6",
     "playwright": "1.66.0",

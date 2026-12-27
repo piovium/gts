@@ -14,8 +14,8 @@ nodeLinker: hoisted
 minimumReleaseAgeExclude:
   - '@gi-tcg/*'
   - '@gytx/*'
-  - '@gytx-ai-slops/*'
   - espolar
+  - tsgo-browser-languageserver
 
 catalog:
   typescript: 7.1.2

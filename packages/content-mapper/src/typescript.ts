@@ -1,5 +1,5 @@
 import type { Projection, ProjectionSegment } from "@gi-tcg/gts-transpiler";
-import type { SpanMapping } from "@gytx-ai-slops/ts-browser-content-mapper";
+import type { SpanMapping } from "tsgo-browser-languageserver";
 
 // SpanMapFeature. Formatting belongs to the GTS formatter, and diagnostic
 // spans must not intercept language service queries.

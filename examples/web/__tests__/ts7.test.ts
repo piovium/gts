@@ -16,7 +16,7 @@ test("the two Workers expose independent LSP features without Monaco", async ({
 }) => {
   const wasm = readFileSync(
     new URL(
-      import.meta.resolve("@gytx-ai-slops/ts-browser-content-mapper/tsc.wasm"),
+      import.meta.resolve("tsgo-browser-languageserver/tsc.wasm"),
     ),
   );
   vi.stubGlobal("fetch", async () => new Response(wasm));

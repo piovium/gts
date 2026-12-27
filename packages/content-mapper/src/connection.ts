@@ -8,7 +8,7 @@ import type {
   OpenProjectParams,
   OpenProjectResult,
   TransformResult,
-} from "@gytx-ai-slops/ts-browser-content-mapper";
+} from "tsgo-browser-languageserver";
 import { toTypeScriptMappings } from "./typescript.ts";
 
 export interface Project extends OpenProjectResult {
