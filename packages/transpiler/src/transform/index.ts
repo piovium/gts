@@ -1,9 +1,8 @@
 import type { Program } from "estree";
 import { eraseTs } from "./erase_ts.ts";
-import { print, type Visitors } from "esrap";
-import jsPrinter from "esrap/languages/ts";
 import type { SourceMap } from "magic-string";
 import { gtsToTs, type TranspileOption } from "./gts.ts";
+import { printJs } from "./printer.ts";
 
 export interface TranspileResult {
   code: string;
@@ -21,14 +20,5 @@ export function transform(
   sourceInfo: SourceInfo = {},
 ): TranspileResult {
   const ts = gtsToTs(ast, option);
-  const js = eraseTs(ts);
-  const { code, map } = print(js, jsPrinter() as Visitors, {
-    indent: "  ",
-    sourceMapContent: sourceInfo.content,
-    sourceMapSource: sourceInfo.filename,
-  });
-  return {
-    code,
-    sourceMap: map,
-  };
+  return printJs(eraseTs(ts), sourceInfo);
 }

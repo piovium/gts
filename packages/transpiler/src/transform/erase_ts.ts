@@ -1,6 +1,6 @@
 // https://github.com/sveltejs/svelte/blob/435da13fddaf1872a3fb46a7e8a20bb73322148e/packages/svelte/src/compiler/phases/1-parse/remove_typescript_nodes.js
 
-import { type Context,type Visitors, walk } from "zimmerframe";
+import { type Context, type Visitors, walk } from "zimmerframe";
 import type {
   FunctionExpression,
   FunctionDeclaration,
@@ -34,8 +34,10 @@ const eraseTsVisitor: Visitors<any, null> = {
   _(node, context) {
     const n = context.next() ?? node;
 
-    // there may come a time when we decide to preserve type annotations.
-    // until that day comes, we just delete them so they don't confuse esrap
+    // Keep optional chaining, but erase optional markers on bindings.
+    if (n.type !== "MemberExpression" && n.type !== "CallExpression") {
+      delete n.optional;
+    }
     delete n.typeAnnotation;
     delete n.typeParameters;
     delete n.typeArguments;
@@ -87,9 +89,10 @@ const eraseTsVisitor: Visitors<any, null> = {
 
     return node;
   },
-  ExportDefaultDeclaration(node) {
+  ExportDefaultDeclaration(node, context) {
     if (node.exportKind === "type") return empty;
-    return node;
+    const result = context.next();
+    return result?.declaration?.type === "EmptyStatement" ? empty : result;
   },
   ExportAllDeclaration(node) {
     if (node.exportKind === "type") return empty;
@@ -115,6 +118,16 @@ const eraseTsVisitor: Visitors<any, null> = {
   },
   TSInterfaceDeclaration() {
     return empty;
+  },
+  TSNamespaceExportDeclaration() {
+    return empty;
+  },
+  TSImportEqualsDeclaration(node) {
+    if (node.importKind === "type") return empty;
+    throwInvalidFeature(node, "import assignments");
+  },
+  TSExportAssignment(node) {
+    throwInvalidFeature(node, "export assignments");
   },
   TSTypeAliasDeclaration() {
     return empty;
@@ -147,11 +160,10 @@ const eraseTsVisitor: Visitors<any, null> = {
   },
   ClassBody(node, context) {
     const body = [];
-    for (const _child of node.body) {
-      const child = context.visit(_child);
-      if (child.type !== "PropertyDefinition" || !child.declare) {
-        body.push(child);
-      }
+    for (const child of node.body) {
+      if (child.declare || child.abstract) continue;
+      if (child.value?.type === "TSDeclareMethod") continue;
+      body.push(context.visit(child));
     }
     return {
       ...node,
@@ -165,17 +177,13 @@ const eraseTsVisitor: Visitors<any, null> = {
     delete node.abstract;
     delete node.implements;
     delete node.superTypeArguments;
+    delete node.superTypeParameters;
     return context.next();
   },
   ClassExpression(node, context) {
     delete node.implements;
     delete node.superTypeArguments;
-    return context.next();
-  },
-  MethodDefinition(node, context) {
-    if (node.abstract) {
-      return empty;
-    }
+    delete node.superTypeParameters;
     return context.next();
   },
   VariableDeclaration(node, context) {
@@ -201,4 +209,4 @@ const eraseTsVisitor: Visitors<any, null> = {
 
 export const eraseTs = <T>(ast: T): T => {
   return walk(ast, null, eraseTsVisitor);
-}
+};

@@ -1,212 +1,31 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
 exports[`basic transpile pipeline 1`] = `
-"import {
-  createDefine as __gts_createDefine,
-  createBinding as __gts_createBinding
-} from '@gi-tcg/gts-runtime';
-
-import __gts_rootVm from '@gi-tcg/core/gts/vm';
-
-const __gts_node_0 = {
-  name: 'character',
-  positionals: () => [],
-
-  named: {
-    attributes: [
-      {
-        name: 'id',
-        positionals: () => [1201],
-        named: null,
-        binding: 'public'
-      },
-
-      { name: 'since', positionals: () => ["v3.3.0"], named: null },
-
-      {
-        name: 'tags',
-        positionals: () => ['hydro', 'catalyst', 'mondstadt'],
-        named: null
-      },
-
-      { name: 'health', positionals: () => [10], named: null },
-      { name: 'energy', positionals: () => [3], named: null },
-
-      {
-        name: 'skills',
-        positionals: () => [WhisperOfWater],
-        named: null
-      }
-    ]
-  }
-};
-
+"import { createDefine as __gts_createDefine, createBinding as __gts_createBinding } from "@gi-tcg/gts-runtime";
+import __gts_rootVm from "@gi-tcg/core/gts/vm";
+const __gts_node_0 = { name: "character", positionals: () => [], named: { attributes: [{ name: "id", positionals: () => [1201], named: null, binding: "public" }, { name: "since", positionals: () => ["v3.3.0"], named: null }, { name: "tags", positionals: () => ["hydro", "catalyst", "mondstadt"], named: null }, { name: "health", positionals: () => [10], named: null }, { name: "energy", positionals: () => [3], named: null }, { name: "skills", positionals: () => [WhisperOfWater], named: null }] } };
 const __gts_bindings_0 = __gts_createBinding(__gts_rootVm, __gts_node_0);
-
 export const Barbara = __gts_bindings_0[0];
-
-const __gts_node_1 = {
-  name: 'skill',
-  positionals: () => [],
-
-  named: {
-    attributes: [
-      {
-        name: 'id',
-        positionals: () => [12011],
-        named: null,
-        binding: 'private'
-      },
-
-      {
-        name: 'cost',
-        positionals: () => [DiceType.Hydro, 3],
-        named: null
-      },
-
-      { name: 'variable', positionals: () => ['foo', 2], named: null },
-      { name: 'variable', positionals: () => ['foo', 3], named: null },
-
-      {
-        name: '~action',
-
-        positionals: () => [
-          (__gts_fnArg) => {
-            const a = __gts_fnArg.getVariable("foo");
-
-            __gts_fnArg.damage(DamageType.Hydro, 1);
-            __gts_fnArg.summon(MelodyLoop);
-          }
-        ],
-
-        named: null
-      }
-    ]
-  }
-};
-
+const __gts_node_1 = { name: "skill", positionals: () => [], named: { attributes: [{ name: "id", positionals: () => [12011], named: null, binding: "private" }, { name: "cost", positionals: () => [DiceType.Hydro, 3], named: null }, { name: "variable", positionals: () => ["foo", 2], named: null }, { name: "variable", positionals: () => ["foo", 3], named: null }, { name: "~action", positionals: () => [(__gts_fnArg) => {const a = __gts_fnArg.getVariable("foo");
+__gts_fnArg.damage(DamageType.Hydro, 1);
+__gts_fnArg.summon(MelodyLoop);}], named: null }] } };
 const __gts_bindings_1 = __gts_createBinding(__gts_rootVm, __gts_node_1);
 const WhisperOfWater = __gts_bindings_1[0];
-
-const __gts_node_2 = {
-  name: 'summon',
-  positionals: () => [],
-
-  named: {
-    attributes: [
-      {
-        name: 'id',
-        positionals: () => [112011],
-        named: null,
-        binding: 'public'
-      },
-
-      {
-        name: 'usage',
-        positionals: () => [2],
-
-        named: {
-          attributes: [
-            {
-              name: 'name',
-              positionals: () => ['not_a_usage'],
-              named: null
-            },
-
-            {
-              name: 'append',
-              positionals: () => [],
-
-              named: {
-                attributes: [
-                  {
-                    name: 'limit',
-                    positionals: () => [getLimit(5)?.value],
-                    named: null
-                  },
-
-                  { name: 'value', positionals: () => [1], named: null }
-                ]
-              }
-            },
-
-            { name: "visible", positionals: () => [], named: null }
-          ]
-        }
-      },
-
-      {
-        name: 'on',
-        positionals: () => ['endPhase'],
-
-        named: {
-          attributes: [
-            { name: 'variable', positionals: () => ['bar', 0], named: null },
-
-            {
-              name: 'when',
-              positionals: () => [(__gts_fnArg) => !__gts_fnArg.$.my],
-              named: null
-            },
-
-            {
-              name: 'hint',
-              positionals: () => [DamageType.Heal, 1],
-              named: null
-            },
-
-            {
-              name: '~action',
-
-              positionals: () => [
-                (__gts_fnArg) => {
-                  __gts_fnArg.heal(1, __gts_fnArg.queryAll(__gts_fnArg.$.my.character));
-
-                  const currentUsage = __gts_fnArg.getVariable("not_a_usage");
-
-                  void (1 + currentUsage);
-
-                  class A {
-                    x = () => void __gts_fnArg.heal;
-                  }
-
-                  const v = __gts_fnArg.query(null)?.variables;
-
-                  __gts_fnArg.apply(DamageType.Hydro, __gts_fnArg.query(__gts_fnArg.$.my.active));
-                }
-              ],
-
-              named: null
-            }
-          ]
-        }
-      }
-    ]
-  }
-};
-
+const __gts_node_2 = { name: "summon", positionals: () => [], named: { attributes: [{ name: "id", positionals: () => [112011], named: null, binding: "public" }, { name: "usage", positionals: () => [2], named: { attributes: [{ name: "name", positionals: () => ["not_a_usage"], named: null }, { name: "append", positionals: () => [], named: { attributes: [{ name: "limit", positionals: () => [getLimit(5)?.value], named: null }, { name: "value", positionals: () => [1], named: null }] } }, { name: "visible", positionals: () => [], named: null }] } }, { name: "on", positionals: () => ["endPhase"], named: { attributes: [{ name: "variable", positionals: () => ["bar", 0], named: null }, { name: "when", positionals: () => [(__gts_fnArg) => !__gts_fnArg.$.my], named: null }, { name: "hint", positionals: () => [DamageType.Heal, 1], named: null }, { name: "~action", positionals: () => [(__gts_fnArg) => {__gts_fnArg.heal(1, __gts_fnArg.queryAll(__gts_fnArg.$.my.character));
+const currentUsage = __gts_fnArg.getVariable("not_a_usage");
+void (1 + currentUsage);
+class A {x = () => void __gts_fnArg.heal;}
+const v = __gts_fnArg.query(null)?.variables;
+__gts_fnArg.apply(DamageType.Hydro, __gts_fnArg.query(__gts_fnArg.$.my.active));}], named: null }] } }] } };
 const __gts_bindings_2 = __gts_createBinding(__gts_rootVm, __gts_node_2);
-
 export const MelodyLoop = __gts_bindings_2[0];
-
 import { A } from "./test2.gts";
 import { DamageType, DiceType } from "./enums";
-
 __gts_createDefine(__gts_rootVm, __gts_node_0);
 __gts_createDefine(__gts_rootVm, __gts_node_1);
-
-const getLimit = (usage) => {
-  return { value: usage + 1 };
-};
-
+const getLimit = (usage) => {return { value: usage + 1 };};
 __gts_createDefine(__gts_rootVm, __gts_node_2);
-
-const sub = (a, b) => {
-  return a - b;
-};
-
+const sub = (a, b) => {return a - b;};
 A;
-
-const obj = { sub, foo: 0 };
-//# sourceMappingURL=data:application/json;charset=utf-8;base64,eyJ2ZXJzaW9uIjozLCJuYW1lcyI6W10sInNvdXJjZXMiOlsidGVzdC5ndHMiXSwic291cmNlc0NvbnRlbnQiOlsiIyEvdXNyL2Jpbi9lbnYgbm9kZVxuLy8gQ29weXJpZ2h0IChDKSAyMDI2IFBpb3ZpdW0gTGFic1xuLy9cbi8vIFRoaXMgcHJvZ3JhbSBpcyBmcmVlIHNvZnR3YXJlOiB5b3UgY2FuIHJlZGlzdHJpYnV0ZSBpdCBhbmQvb3IgbW9kaWZ5XG4vLyBpdCB1bmRlciB0aGUgdGVybXMgb2YgdGhlIEdOVSBBZmZlcm8gR2VuZXJhbCBQdWJsaWMgTGljZW5zZSBhc1xuLy8gcHVibGlzaGVkIGJ5IHRoZSBGcmVlIFNvZnR3YXJlIEZvdW5kYXRpb24sIGVpdGhlciB2ZXJzaW9uIDMgb2YgdGhlXG4vLyBMaWNlbnNlLCBvciAoYXQgeW91ciBvcHRpb24pIGFueSBsYXRlciB2ZXJzaW9uLlxuLy9cbi8vIFRoaXMgcHJvZ3JhbSBpcyBkaXN0cmlidXRlZCBpbiB0aGUgaG9wZSB0aGF0IGl0IHdpbGwgYmUgdXNlZnVsLFxuLy8gYnV0IFdJVEhPVVQgQU5ZIFdBUlJBTlRZOyB3aXRob3V0IGV2ZW4gdGhlIGltcGxpZWQgd2FycmFudHkgb2Zcbi8vIE1FUkNIQU5UQUJJTElUWSBvciBGSVRORVNTIEZPUiBBIFBBUlRJQ1VMQVIgUFVSUE9TRS4gIFNlZSB0aGVcbi8vIEdOVSBBZmZlcm8gR2VuZXJhbCBQdWJsaWMgTGljZW5zZSBmb3IgbW9yZSBkZXRhaWxzLlxuLy9cbi8vIFlvdSBzaG91bGQgaGF2ZSByZWNlaXZlZCBhIGNvcHkgb2YgdGhlIEdOVSBBZmZlcm8gR2VuZXJhbCBQdWJsaWMgTGljZW5zZVxuLy8gYWxvbmcgd2l0aCB0aGlzIHByb2dyYW0uICBJZiBub3QsIHNlZSA8aHR0cDovL3d3dy5nbnUub3JnL2xpY2Vuc2VzLz4uXG5cbmltcG9ydCB7IEEgfSBmcm9tIFwiLi90ZXN0Mi5ndHNcIjtcbmltcG9ydCB7IERhbWFnZVR5cGUsIERpY2VUeXBlIH0gZnJvbSBcIi4vZW51bXNcIjtcblxuLy8gZXhwb3J0IGNvbnN0IGFkZCA9IChhOiBudW1iZXIsIGI6IG51bWJlcikgPT4ge1xuLy8gICByZXR1cm4gYSArIGI7XG4vLyB9XG5cbi8qKlxuICogQGlkIDEyMDFcbiAqIEBuYW1lIOiKreiKreaLiVxuICogQGRlc2NyaXB0aW9uXG4gKiDml6DorrrkvZXml7bpg73og73msrvmhIjkurrlv4PjgIJcbiAqL1xuZGVmaW5lIGNoYXJhY3RlciB7XG4gIGlkIDEyMDEgYXMgQmFyYmFyYTtcbiAgc2luY2UgXCJ2My4zLjBcIjtcbiAgLy8gdW50aWwgXCJ2My40LjBcIjtcbiAgdGFncyBoeWRybywgY2F0YWx5c3QsIG1vbmRzdGFkdDtcbiAgaGVhbHRoIDEwO1xuICBlbmVyZ3kgMztcbiAgc2tpbGxzIFdoaXNwZXJPZldhdGVyO1xuICAvLyB2YXJpYWJsZSBcImZvb1wiLCAzO1xufTtcblxuLyoqXG4gKiBAaWQgMTIwMTJcbiAqIEBuYW1lIOa8lOWUse+8jOW8gOWni+KZqlxuICogQGRlc2NyaXB0aW9uXG4gKiDpgKDmiJAx54K55rC05YWD57Sg5Lyk5a6z77yM5Y+s5ZSk5q2M5aOw5LmL546v44CCXG4gKi9cbmRlZmluZSBza2lsbCB7XG4gIGlkIDEyMDExIGFzIHByaXZhdGUgV2hpc3Blck9mV2F0ZXI7XG4gIGNvc3QgRGljZVR5cGUuSHlkcm8sIDM7XG4gIHZhcmlhYmxlIGZvbywgMjtcbiAgdmFyaWFibGUgZm9vLCAzO1xuICBjb25zdCBhID0gOmdldFZhcmlhYmxlKFwiZm9vXCIpO1xuICA6ZGFtYWdlKERhbWFnZVR5cGUuSHlkcm8sIDEpO1xuICA6c3VtbW9uKE1lbG9keUxvb3ApO1xufTtcblxuLyoqXG4gKiBJIHNob3VsZCBiZSB2aXNpYmxlIHdoZW4gaG92ZXJpbmcgb3ZlciB0aGUgZnVuY3Rpb25cbiAqIEBwYXJhbSB1c2FnZSBJIHNob3VsZCBiZSB2aXNpYmxlIHdoZW4gcHJvdmlkaW5nIHNpZ25hdHVyZSBoZWxwXG4gKi9cbmNvbnN0IGdldExpbWl0ID0gKHVzYWdlOiBudW1iZXIpID0+IHtcbiAgcmV0dXJuIHtcbiAgICB2YWx1ZTogdXNhZ2UgKyAxLFxuICB9O1xufTtcblxuLyoqXG4gKiBAaWQgMTEyMDExXG4gKiBAbmFtZSDmrYzlo7DkuYvnjq9cbiAqIEBkZXNjcmlwdGlvblxuICog57uT5p2f6Zi25q6177ya5rK755aX5omA5pyJ5oiR5pa56KeS6ImyMeeCue+8jOeEtuWQjuWvueaIkeaWueWHuuaImOinkuiJsumZhOedgOawtOWFg+e0oOOAglxuICog5Y+v55So5qyh5pWw77yaMlxuICovXG5kZWZpbmUgc3VtbW9uIHtcbiAgaWQgMTEyMDExIGFzIE1lbG9keUxvb3A7XG4gIC8vIG9vcHMgMztcbiAgdXNhZ2UgMiB7XG4gICAgbmFtZSBub3RfYV91c2FnZTtcbiAgICBhcHBlbmQge1xuICAgICAgbGltaXQgZ2V0TGltaXQoNSk/LnZhbHVlO1xuICAgICAgdmFsdWUgMTtcbiAgICB9O1xuICAgIFwidmlzaWJsZVwiO1xuICB9O1xuICBvbiBlbmRQaGFzZSB7XG4gICAgLy8gdGhpcyB2YXJpYWJsZSBjYW4gcHJvcGFnYXRlZCB0eXBpbmcgdG8gXCJzdW1tb25cIiB3aXRoIG1lcmdlTWV0YVxuICAgIHZhcmlhYmxlIGJhciwgMDtcbiAgICB3aGVuIDooICE6JC5teSApO1xuICAgIGhpbnQgRGFtYWdlVHlwZS5IZWFsLCAxO1xuICAgIDpoZWFsKDEsIDpxdWVyeUFsbCg6JC5teS5jaGFyYWN0ZXIpKTtcbiAgICBjb25zdCBjdXJyZW50VXNhZ2UgPSA6Z2V0VmFyaWFibGUoXCJub3RfYV91c2FnZVwiKTtcbiAgICB2b2lkICgxICsgY3VycmVudFVzYWdlKTtcbiAgICBjbGFzcyBBIHtcbiAgICAgIC8vIFRoaXMgY29tbWVudCBzaG91bGQgYmUgdmlzaWJsZVxuICAgICAgeCA9ICgpID0+IHZvaWQgOmhlYWw7XG4gICAgfVxuICAgIGNvbnN0IHYgPSA6cXVlcnkobnVsbCEpPy52YXJpYWJsZXM7XG4gICAgOmFwcGx5KERhbWFnZVR5cGUuSHlkcm8sIDpxdWVyeSg6JC5teS5hY3RpdmUpKTtcbiAgfTtcbn07XG5cbmNvbnN0IHN1YiA9IChhOiBudW1iZXIsIGI6IG51bWJlcikgPT4ge1xuICByZXR1cm4gYSAtIGI7XG59O1xuXG4vLyBneXR4XG5BO1xuY29uc3Qgb2JqID0geyBzdWIsIGZvbzogMCB9O1xuXG4vLyBvYmouc3ViKFwidGVzdFwiKTtcbi8vICgwLCBvYmopLnN1YihcInRlc3RcIik7XG4vLyBvYmouZm9vID8gJ2EnIDogJ2InO1xuLy8gbmV3IERhdGUoKS5cbi8vIHN1YlxuIl0sIm1hcHBpbmdzIjoiOzs7Ozs7OztRQTZCTyxXQUFTOzs7Ozs7Y0FDZCxJQUFFOzRCQUFDLElBQUk7Ozs7O2NBQ1AsT0FBSyxzQkFBQyxRQUFROzs7Y0FFZCxNQUFJOzRCQUFDLE9BQUssRUFBRSxVQUFRLEVBQUUsV0FBUzs7OztjQUMvQixRQUFNLHNCQUFDLEVBQUU7Y0FDVCxRQUFNLHNCQUFDLENBQUM7OztjQUNSLFFBQU07NEJBQUMsY0FBYzs7Ozs7Ozs7O2FBTlYsT0FBTzs7O1FBZ0JiLE9BQUs7Ozs7OztjQUNWLElBQUU7NEJBQUMsS0FBSzs7Ozs7O2NBQ1IsTUFBSTs0QkFBQyxRQUFRLENBQUMsS0FBSyxFQUFFLENBQUM7Ozs7Y0FDdEIsVUFBUSxzQkFBQyxLQUFHLEVBQUUsQ0FBQztjQUNmLFVBQVEsc0JBQUMsS0FBRyxFQUFFLENBQUM7Ozs7Ozs7a0JBQ1QsQ0FBQyxlQUFJLFdBQVcsQ0FBQyxLQUFLOzt3QkFDM0IsTUFBTSxDQUFDLFVBQVUsQ0FBQyxLQUFLLEVBQUUsQ0FBQzt3QkFDMUIsTUFBTSxDQUFDLFVBQVU7Ozs7Ozs7Ozs7O01BTkUsY0FBYzs7O1FBMEI3QixRQUFNOzs7Ozs7Y0FDWCxJQUFFOzRCQUFDLE1BQU07Ozs7OztjQUVULE9BQUs7NEJBQUMsQ0FBQzs7Ozs7b0JBQ0wsTUFBSTtrQ0FBQyxhQUFXOzs7OztvQkFDaEIsUUFBTTs7Ozs7OzBCQUNKLE9BQUs7d0NBQUMsUUFBUSxDQUFDLENBQUMsR0FBRyxLQUFLOzs7OzBCQUN4QixPQUFLLHNCQUFDLENBQUM7Ozs7O29CQUVULFNBQVM7Ozs7OztjQUVYLElBQUU7NEJBQUMsVUFBUTs7OztvQkFFVCxVQUFRLHNCQUFDLEtBQUcsRUFBRSxDQUFDOzs7b0JBQ2YsTUFBSTtnRUFBTSxDQUFDLENBQUMsRUFBRTs7Ozs7b0JBQ2QsTUFBSTtrQ0FBQyxVQUFVLENBQUMsSUFBSSxFQUFFLENBQUM7Ozs7Ozs7Ozs4QkFDdEIsSUFBSSxDQUFDLENBQUMsY0FBRyxRQUFRLGFBQUUsQ0FBQyxDQUFDLEVBQUUsQ0FBQyxTQUFTOzt3QkFDNUIsWUFBWSxlQUFJLFdBQVcsQ0FBQyxhQUFhOzt3QkFDekMsQ0FBQyxHQUFHLFlBQVk7O3dCQUNoQixDQUFDLENBQUMsQ0FBQztvQkFFUCxDQUFDLDBCQUFlLElBQUk7a0JBQ3RCLENBQUM7O3dCQUNLLENBQUMsZUFBSSxLQUFLLENBQUMsSUFBSSxHQUFJLFNBQVM7OzhCQUNqQyxLQUFLLENBQUMsVUFBVSxDQUFDLEtBQUssY0FBRyxLQUFLLGFBQUUsQ0FBQyxDQUFDLEVBQUUsQ0FBQyxNQUFNOzs7Ozs7Ozs7Ozs7Ozs7YUF2QmpDLFVBQVU7O1NBMURoQixDQUFDLFFBQVEsYUFBYTtTQUN0QixVQUFVLEVBQUUsUUFBUSxRQUFRLFNBQVM7Ozs7O01BMkN4QyxRQUFRLElBQUksS0FBYSxLQUFLLENBQUM7V0FFakMsS0FBSyxFQUFFLEtBQUssR0FBRyxDQUFDO0FBRXBCLENBQUM7Ozs7TUFxQ0ssR0FBRyxJQUFJLENBQVMsRUFBRSxDQUFTLEtBQUssQ0FBQztTQUM5QixDQUFDLEdBQUcsQ0FBQztBQUNkLENBQUM7O0FBR0QsQ0FBQzs7TUFDSyxHQUFHLEtBQUssR0FBRyxFQUFFLEdBQUcsRUFBRSxDQUFDIn0="
+const obj = { sub, foo: 0 };"
 `;
